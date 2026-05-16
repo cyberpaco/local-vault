@@ -1,0 +1,11 @@
+{
+  "name": "secure-vault",
+  "version": "1.0.0",
+  "description": "Secure Vault Application",
+  "scripts": {
+    "start": "serve -l $PORT ."
+  },
+  "dependencies": {
+    "serve": "^14.2.1"
+  }
+}
