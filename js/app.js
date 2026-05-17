@@ -1,6 +1,6 @@
 // app.js – Vault Application Controller
 import { encryptData, decryptData }   from './crypto.js';
-import { selectVaultFile, createNewVaultFile, readVaultFile, writeVaultFile, exportToTxt } from './fs.js';
+import { initRememberedFile, selectVaultFile, createNewVaultFile, readVaultFile, writeVaultFile, exportToTxt } from './fs.js';
 import { setEntries, getEntries, addEntry, updateEntry, deleteEntry, searchEntries, getAllTags, generateExportText } from './store.js';
 import { preloadWorker, recognizeImage, getImageDimensions } from './ocr.js';
 
@@ -70,6 +70,13 @@ function showScreen(id) {
 }
 
 /* ── Auth ─────────────────────────────────────────── */
+document.addEventListener('DOMContentLoaded', async () => {
+    const name = await initRememberedFile();
+    if (name) {
+        selectedFileName.textContent = name;
+        btnUnlock.disabled = !masterPassword.value;
+    }
+});
 btnSelectFile.addEventListener('click', async () => {
     const name = await selectVaultFile();
     if (name) {

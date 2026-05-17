@@ -1,128 +1,112 @@
-// fs.js - Handles File System Access API
+// fs.js - Handles Native File System via Capacitor
+import { FilePicker } from '@capawesome/capacitor-file-picker';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Preferences } from '@capacitor/preferences';
 
-let fileHandle = null;
+const INTERNAL_VAULT_PATH = 'internal_vault.vault';
+const PREF_NAME_KEY = 'lastVaultFileName';
 
 /**
- * Prompts user to select a vault file
- * @returns {Promise<string>} - The file name
+ * Checks if we have a saved vault file from a previous session
+ */
+export async function initRememberedFile() {
+    const { value: name } = await Preferences.get({ key: PREF_NAME_KEY });
+    if (name) {
+        // Check if internal file actually exists
+        try {
+            await Filesystem.stat({ path: INTERNAL_VAULT_PATH, directory: Directory.Data });
+            return name;
+        } catch {
+            await Preferences.remove({ key: PREF_NAME_KEY });
+        }
+    }
+    return null;
+}
+
+/**
+ * Prompts user to select a vault file natively
  */
 export async function selectVaultFile() {
     try {
-        [fileHandle] = await window.showOpenFilePicker({
-            types: [
-                {
-                    description: 'Secure Vault File',
-                    accept: {
-                        'application/json': ['.vault']
-                    }
-                }
-            ],
-            excludeAcceptAllOption: false,
-            multiple: false
+        const result = await FilePicker.pickFiles({ multiple: false });
+        const file = result.files[0];
+        const name = file.name;
+        
+        let vaultData = "";
+        // Read picked file
+        const readRes = await Filesystem.readFile({ path: file.path, encoding: Encoding.UTF8 });
+        vaultData = readRes.data;
+
+        // Save to secure internal storage for persistent read/write
+        await Filesystem.writeFile({
+            path: INTERNAL_VAULT_PATH,
+            data: vaultData,
+            directory: Directory.Data,
+            encoding: Encoding.UTF8
         });
-        return fileHandle.name;
+        
+        await Preferences.set({ key: PREF_NAME_KEY, value: name });
+        return name;
     } catch (e) {
-        if (e.name !== 'AbortError') {
-            console.error("File selection error:", e);
-            throw new Error("Could not access file.");
-        }
+        console.error("File selection error:", e);
         return null;
     }
 }
 
 /**
- * Prompts user to create a new vault file
- * @returns {Promise<string>} - The file name
+ * Creates a new empty vault file internally
  */
 export async function createNewVaultFile() {
-    try {
-        fileHandle = await window.showSaveFilePicker({
-            suggestedName: 'my_data.vault',
-            types: [
-                {
-                    description: 'Secure Vault File',
-                    accept: {
-                        'application/json': ['.vault']
-                    }
-                }
-            ]
-        });
-        return fileHandle.name;
-    } catch (e) {
-        if (e.name !== 'AbortError') {
-            console.error("File creation error:", e);
-            throw new Error("Could not create file.");
-        }
-        return null;
-    }
+    const name = `my_data.vault`;
+    await Filesystem.writeFile({
+        path: INTERNAL_VAULT_PATH,
+        data: '',
+        directory: Directory.Data,
+        encoding: Encoding.UTF8
+    });
+    
+    await Preferences.set({ key: PREF_NAME_KEY, value: name });
+    return name;
 }
 
 /**
- * Reads the content of the currently selected vault file
- * @returns {Promise<string>}
+ * Reads the content of the currently active internal vault
  */
 export async function readVaultFile() {
-    if (!fileHandle) throw new Error("No file selected.");
-    
-    // Check permission
-    const options = { mode: 'read' };
-    if ((await fileHandle.queryPermission(options)) !== 'granted') {
-        if ((await fileHandle.requestPermission(options)) !== 'granted') {
-            throw new Error("Permission denied to read file.");
-        }
-    }
-
-    const file = await fileHandle.getFile();
-    const contents = await file.text();
-    return contents;
+    const result = await Filesystem.readFile({
+        path: INTERNAL_VAULT_PATH,
+        directory: Directory.Data,
+        encoding: Encoding.UTF8
+    });
+    return result.data;
 }
 
 /**
- * Writes content to the currently selected vault file
- * @param {string} contents 
+ * Writes content to the internal vault
  */
 export async function writeVaultFile(contents) {
-    if (!fileHandle) throw new Error("No file selected.");
-    
-    // Check permission
-    const options = { mode: 'readwrite' };
-    if ((await fileHandle.queryPermission(options)) !== 'granted') {
-        if ((await fileHandle.requestPermission(options)) !== 'granted') {
-            throw new Error("Permission denied to write to file.");
-        }
-    }
-
-    const writable = await fileHandle.createWritable();
-    await writable.write(contents);
-    await writable.close();
+    await Filesystem.writeFile({
+        path: INTERNAL_VAULT_PATH,
+        data: contents,
+        directory: Directory.Data,
+        encoding: Encoding.UTF8
+    });
 }
 
 /**
- * Exports data to a plain text file for backup
- * @param {string} textContent 
+ * Exports data to the public Documents folder
  */
 export async function exportToTxt(textContent) {
     try {
-        const handle = await window.showSaveFilePicker({
-            suggestedName: 'vault_backup_export.txt',
-            types: [
-                {
-                    description: 'Text File',
-                    accept: {
-                        'text/plain': ['.txt']
-                    }
-                }
-            ]
+        await Filesystem.writeFile({
+            path: `vault_export_${Date.now()}.txt`,
+            data: textContent,
+            directory: Directory.Documents,
+            encoding: Encoding.UTF8
         });
-        const writable = await handle.createWritable();
-        await writable.write(textContent);
-        await writable.close();
         return true;
     } catch (e) {
-        if (e.name !== 'AbortError') {
-            console.error("Export error:", e);
-            throw new Error("Could not export file.");
-        }
+        console.error("Export error:", e);
         return false;
     }
 }
