@@ -8,7 +8,8 @@ let entries = [];
 //   title: "Website / Title",
 //   username: "User",
 //   password: "Password",
-//   tags: ["finance", "personal"]
+//   tags: ["finance", "personal"],
+//   customFields: [{ key: "URL", value: "https..." }]
 // }
 
 export function setEntries(newEntries) {
@@ -84,6 +85,11 @@ export function generateExportText() {
         text += `Title: ${entry.title || 'N/A'}\n`;
         text += `Username/Email: ${entry.username || 'N/A'}\n`;
         text += `Password: ${entry.password || 'N/A'}\n`;
+        if (entry.customFields && entry.customFields.length > 0) {
+            entry.customFields.forEach(f => {
+                text += `${f.key}: ${f.value}\n`;
+            });
+        }
         text += `Tags: ${entry.tags ? entry.tags.join(', ') : 'N/A'}\n`;
         text += `Date: ${new Date(entry.date).toLocaleString()}\n`;
         text += `ID: ${entry.id}\n`;

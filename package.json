@@ -7,12 +7,14 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
+    "@capacitor/camera": "^8.2.0",
     "@capacitor/cli": "^8.3.4",
     "@capacitor/core": "^8.3.4",
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/preferences": "^8.0.1",
     "@capawesome/capacitor-file-picker": "^8.0.2",
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
+    "@panzoom/panzoom": "^4.6.2",
     "serve": "^14.2.1",
     "vite": "^8.0.13"
   }

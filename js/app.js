@@ -3,6 +3,8 @@ import { encryptData, decryptData }   from './crypto.js';
 import { initRememberedFile, selectVaultFile, createNewVaultFile, readVaultFile, writeVaultFile, exportToTxt } from './fs.js';
 import { setEntries, getEntries, addEntry, updateEntry, deleteEntry, searchEntries, getAllTags, generateExportText } from './store.js';
 import { preloadWorker, recognizeImage, getImageDimensions } from './ocr.js';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import Panzoom from '@panzoom/panzoom';
 
 /* ── DOM refs ─────────────────────────────────────── */
 const $ = id => document.getElementById(id);
@@ -45,6 +47,8 @@ const entryTitle      = $('entry-title');
 const entryUsername   = $('entry-username');
 const entryPassword   = $('entry-password');
 const entryTags       = $('entry-tags');
+const customFieldsContainer = $('custom-fields-container');
+const btnAddCustomField     = $('btn-add-custom-field');
 
 // OCR
 const btnOcrCamera       = $('btn-ocr-camera');
@@ -229,6 +233,7 @@ btnExport.addEventListener('click', async () => {
 /* ── Editor Sheet ─────────────────────────────────── */
 function openEditor(entry = null) {
     entryForm.reset();
+    customFieldsContainer.innerHTML = '';
     if (entry) {
         editorTitle.textContent = 'Edit Entry';
         entryId.value       = entry.id;
@@ -237,6 +242,11 @@ function openEditor(entry = null) {
         entryUsername.value = entry.username || '';
         entryPassword.value = entry.password || '';
         entryTags.value     = (entry.tags || []).join(', ');
+        
+        if (entry.customFields) {
+            entry.customFields.forEach(f => createCustomFieldRow(f.key, f.value));
+        }
+
         btnDeleteEntry.style.display = '';
     } else {
         editorTitle.textContent = 'New Entry';
@@ -258,13 +268,21 @@ btnSaveEntry.addEventListener('click', async () => {
     const tags = entryTags.value
         .split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
 
+    const customFields = [];
+    customFieldsContainer.querySelectorAll('.custom-field-row').forEach(row => {
+        const key = row.querySelector('.cf-key').value.trim();
+        const val = row.querySelector('.cf-val').value.trim();
+        if (key || val) customFields.push({ key, value: val });
+    });
+
     const data = {
         id:       entryId.value || undefined,
         date:     entryId.value ? entryDate.value : undefined,
         title:    entryTitle.value.trim(),
         username: entryUsername.value.trim(),
         password: entryPassword.value,
-        tags
+        tags,
+        customFields
     };
 
     if (data.id) updateEntry(data);
@@ -296,6 +314,27 @@ btnDeleteEntry.addEventListener('click', async () => {
     }
 });
 
+/* Custom Fields */
+btnAddCustomField.addEventListener('click', () => createCustomFieldRow());
+
+function createCustomFieldRow(key = '', value = '') {
+    const row = document.createElement('div');
+    row.className = 'custom-field-row';
+    row.innerHTML = `
+        <div class="field-pill">
+            <input type="text" class="cf-key" placeholder="Key (e.g. PIN)" value="${escHtml(key)}">
+        </div>
+        <div class="field-pill">
+            <input type="text" class="cf-val" placeholder="Value" value="${escHtml(value)}">
+        </div>
+        <button type="button" class="btn-remove-field">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    `;
+    row.querySelector('.btn-remove-field').addEventListener('click', () => row.remove());
+    customFieldsContainer.appendChild(row);
+}
+
 /* Password toggle */
 document.querySelectorAll('.btn-toggle-password').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -307,10 +346,23 @@ document.querySelectorAll('.btn-toggle-password').forEach(btn => {
 });
 
 /* ── OCR – Trigger (two separate buttons) ──────────── */
-btnOcrCamera.addEventListener('click', () => {
-    // Force camera capture
-    ocrFileInput.setAttribute('capture', 'environment');
-    ocrFileInput.click();
+btnOcrCamera.addEventListener('click', async () => {
+    try {
+        const image = await Camera.getPhoto({
+            quality: 90,
+            allowEditing: false,
+            resultType: CameraResultType.Uri,
+            source: CameraSource.Camera
+        });
+        
+        // Convert to File object for the OCR flow
+        const response = await fetch(image.webPath);
+        const blob = await response.blob();
+        const file = new File([blob], "camera.jpg", { type: "image/jpeg" });
+        await startOcrFlow(file);
+    } catch (e) {
+        console.error("Native Camera error:", e);
+    }
 });
 
 btnOcrUpload.addEventListener('click', () => {
@@ -332,6 +384,15 @@ async function startOcrFlow(file) {
     ocrProcessingOvl.classList.remove('hidden');
     ocrWordsContainer.innerHTML = '';
     wordPopup.classList.add('hidden');
+    
+    // Cleanup old Panzoom instance if exists
+    if (window._pz) {
+        window._pz.destroy();
+        window._pz = null;
+    }
+    
+    // Reset transform on container
+    ocrWordsContainer.style.transform = '';
 
     try {
         // Recognize text (returns words with coordinates in original image space)
@@ -346,6 +407,18 @@ async function startOcrFlow(file) {
 
         ocrProcessingOvl.classList.add('hidden');
         renderWordHighlights(words);
+        
+        // Initialize Panzoom on the entire layer containing the image and words
+        const layer = document.getElementById('ocr-word-layer');
+        window._pz = Panzoom(layer, {
+            maxScale: 5,
+            minScale: 1,
+            contain: 'outside'
+        });
+        
+        // Enable mouse wheel zooming
+        layer.parentElement.addEventListener('wheel', window._pz.zoomWithWheel);
+
     } catch (err) {
         ocrProcessingOvl.classList.add('hidden');
         alert('OCR failed: ' + err.message);

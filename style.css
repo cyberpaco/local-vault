@@ -475,5 +475,22 @@ body {
 .word-action-btn:hover { background: var(--c-accent-light); }
 .word-action-btn:active { background: var(--c-accent-light); transform: scale(0.95); }
 
+/* ── Custom Fields ── */
+.custom-field-row {
+    display: flex; gap: 8px; margin-bottom: 16px; align-items: center;
+}
+.custom-field-row .field-pill {
+    margin-bottom: 0; flex: 1;
+}
+.custom-field-row .field-pill:first-child {
+    flex: 0.4;
+}
+.btn-remove-field {
+    background: none; border: none; color: var(--c-danger);
+    padding: 8px; cursor: pointer; display: flex; align-items: center;
+    justify-content: center; border-radius: 8px;
+}
+.btn-remove-field:hover { background: var(--c-bg-2); }
+
 /* ── Utilities ── */
 .hidden { display: none !important; }
