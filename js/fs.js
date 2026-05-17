@@ -2,6 +2,7 @@
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
+import { Share } from '@capacitor/share';
 
 const INTERNAL_VAULT_PATH = 'internal_vault.vault';
 const PREF_NAME_KEY = 'lastVaultFileName';
@@ -94,16 +95,33 @@ export async function writeVaultFile(contents) {
 }
 
 /**
- * Exports data to the public Documents folder
+ * Exports data as a plaintext .txt file via the native Share Sheet.
+ * The user can pick any destination: USB drive, cloud, email, etc.
  */
 export async function exportToTxt(textContent) {
     try {
-        await Filesystem.writeFile({
-            path: `vault_export_${Date.now()}.txt`,
+        const fileName = `vault_backup_${Date.now()}.txt`;
+
+        // 1. Write to the app's cache directory (temp location)
+        const writeResult = await Filesystem.writeFile({
+            path: fileName,
             data: textContent,
-            directory: Directory.Documents,
+            directory: Directory.Cache,
             encoding: Encoding.UTF8
         });
+
+        // 2. Get the full URI to share
+        const fileUri = writeResult.uri;
+
+        // 3. Open the native Share Sheet — user can choose USB drive, 
+        //    "Save to Files", email, cloud storage, etc.
+        await Share.share({
+            title: 'Export Vault Backup',
+            text: 'Save your unencrypted vault backup to a secure location.',
+            url: fileUri,
+            dialogTitle: 'Save vault backup to...'
+        });
+
         return true;
     } catch (e) {
         console.error("Export error:", e);

@@ -936,11 +936,14 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 };
 //#endregion
 //#region node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-cQsCfCBR.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-BXtciG0z.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 //#endregion
 //#region node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-B61mzvU8.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-DTPIbEjk.js").then((m) => new m.PreferencesWeb()), []) });
+//#endregion
+//#region node_modules/@capacitor/share/dist/esm/index.js
+var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-O-vS12jb.js").then((m) => new m.ShareWeb()), []) });
 //#endregion
 //#region js/fs.js
 var INTERNAL_VAULT_PATH = "internal_vault.vault";
@@ -1028,15 +1031,23 @@ async function writeVaultFile(contents) {
 	});
 }
 /**
-* Exports data to the public Documents folder
+* Exports data as a plaintext .txt file via the native Share Sheet.
+* The user can pick any destination: USB drive, cloud, email, etc.
 */
 async function exportToTxt(textContent) {
 	try {
-		await Filesystem.writeFile({
-			path: `vault_export_${Date.now()}.txt`,
+		const fileName = `vault_backup_${Date.now()}.txt`;
+		const fileUri = (await Filesystem.writeFile({
+			path: fileName,
 			data: textContent,
-			directory: Directory.Documents,
+			directory: Directory.Cache,
 			encoding: Encoding.UTF8
+		})).uri;
+		await Share.share({
+			title: "Export Vault Backup",
+			text: "Save your unencrypted vault backup to a secure location.",
+			url: fileUri,
+			dialogTitle: "Save vault backup to..."
 		});
 		return true;
 	} catch (e) {
@@ -1103,7 +1114,7 @@ function generateExportText() {
 }
 //#endregion
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/index.js
-var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-CAtlqF7E.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
+var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-lJQ7Yjf6.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
 //#endregion
 //#region js/ocr.js
 var _imgNaturalW = 0;
