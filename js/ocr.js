@@ -42,9 +42,9 @@ export async function preloadWorker() {
  * Returns array of { text, x, y, w, h } in original image coordinates.
  */
 export async function recognizeImage(file) {
-    const original = await loadImage(URL.createObjectURL(file));
-    _imgNaturalW = original.naturalWidth;
-    _imgNaturalH = original.naturalHeight;
+    const original = await createImageBitmap(file);
+    _imgNaturalW = original.width;
+    _imgNaturalH = original.height;
 
     const processedBlob = await preprocessImage(original, MAX_DIM);
 
@@ -75,14 +75,7 @@ export function getImageDimensions() {
 
 /* ── Helpers ─────────────────────────────────────────── */
 
-function loadImage(src) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => { URL.revokeObjectURL(img.src); resolve(img); };
-        img.onerror = reject;
-        img.src = src;
-    });
-}
+// loadImage removed as we now use createImageBitmap natively
 
 /**
  * Lightweight preprocessing (replaces expensive CLAHE):
@@ -93,7 +86,7 @@ function loadImage(src) {
  */
 function preprocessImage(img, maxDim) {
     return new Promise(resolve => {
-        let { naturalWidth: w, naturalHeight: h } = img;
+        let { width: w, height: h } = img;
 
         const scale = Math.min(maxDim / w, maxDim / h, 1);
         if (scale < 1) {
