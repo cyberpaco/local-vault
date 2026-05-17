@@ -936,14 +936,14 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 };
 //#endregion
 //#region node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-BXtciG0z.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-NaI-H0vE.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 //#endregion
 //#region node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-DTPIbEjk.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-GZyRyymK.js").then((m) => new m.PreferencesWeb()), []) });
 //#endregion
 //#region node_modules/@capacitor/share/dist/esm/index.js
-var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-O-vS12jb.js").then((m) => new m.ShareWeb()), []) });
+var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-DEnQYsvI.js").then((m) => new m.ShareWeb()), []) });
 //#endregion
 //#region js/fs.js
 var INTERNAL_VAULT_PATH = "internal_vault.vault";
@@ -1114,7 +1114,7 @@ function generateExportText() {
 }
 //#endregion
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/index.js
-var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-lJQ7Yjf6.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
+var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-DKH7uv1T.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
 //#endregion
 //#region js/ocr.js
 var _imgNaturalW = 0;
@@ -2766,7 +2766,6 @@ function selectWord(el, text) {
 	wordPopup.style.left = `${Math.max(12, left)}px`;
 	wordPopup.style.top = `${Math.max(12, top)}px`;
 	wordPopup.classList.remove("hidden");
-	wordEditInput.focus();
 }
 document.addEventListener("click", (e) => {
 	if (!wordPopup.contains(e.target) && !e.target.classList.contains("ocr-word-hit")) {
@@ -2802,6 +2801,7 @@ document.querySelectorAll(".word-action-btn").forEach((btn) => {
 			activeWordEl.classList.remove("active");
 			activeWordEl = null;
 		}
+		if (document.activeElement) document.activeElement.blur();
 	});
 });
 function flash(el) {

@@ -487,7 +487,7 @@ function selectWord(el, text) {
     wordPopup.style.left = `${Math.max(12, left)}px`;
     wordPopup.style.top  = `${Math.max(12, top)}px`;
     wordPopup.classList.remove('hidden');
-    wordEditInput.focus();
+    // Don't focus the input — keep the keyboard hidden until user taps the text
 }
 
 // Dismiss popup on background tap
@@ -529,6 +529,8 @@ document.querySelectorAll('.word-action-btn').forEach(btn => {
 
         wordPopup.classList.add('hidden');
         if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
+        // Dismiss keyboard
+        if (document.activeElement) document.activeElement.blur();
     });
 });
 

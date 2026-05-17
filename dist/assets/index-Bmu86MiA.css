@@ -575,22 +575,29 @@ body {
 /* ── Custom Fields ── */
 
 .custom-field-row {
-    display: flex; gap: 8px; margin-bottom: 16px; align-items: center;
+    display: flex; gap: 6px; margin-bottom: 12px; align-items: center;
+    overflow: hidden; min-width: 0;
 }
 
 .custom-field-row .field-pill {
-    margin-bottom: 0; flex: 1;
+    margin-bottom: 0; flex: 1; min-width: 0; overflow: hidden;
 }
 
 .custom-field-row .field-pill:first-child {
-    flex: 0.4;
+    flex: 0 0 35%;
+}
+
+.custom-field-row .field-pill input {
+    min-width: 0; width: 100%;
 }
 
 .btn-remove-field {
     background: none; border: none; color: var(--c-danger);
-    padding: 8px; cursor: pointer; display: flex; align-items: center;
-    justify-content: center; border-radius: 8px;
+    padding: 4px; cursor: pointer; display: flex; align-items: center;
+    justify-content: center; border-radius: 8px; flex-shrink: 0;
 }
+
+.btn-remove-field svg { width: 18px; height: 18px; }
 
 .btn-remove-field:hover { background: var(--c-bg-2); }
 

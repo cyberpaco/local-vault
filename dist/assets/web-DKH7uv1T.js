@@ -1,4 +1,4 @@
-import { n as WebPlugin } from "./index-O6EShI2R.js";
+import { n as WebPlugin } from "./index-v9KBLS0q.js";
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/web.js
 var CapacitorPluginMlKitTextRecognitionWeb = class extends WebPlugin {
 	detectText(options) {
