@@ -499,3 +499,64 @@ body {
 
 /* ── Utilities ── */
 .hidden { display: none !important; }
+
+/* ── OCR Done group ── */
+.ocr-done-group {
+    display: flex; gap: 6px; align-items: center;
+}
+.ocr-done-group .btn-sm {
+    font-size: 0.72rem; padding: 6px 10px;
+}
+
+/* ── OCR Suggestion Marquee Bar ── */
+.ocr-suggestion-bar {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: rgba(10, 10, 10, 0.82);
+    backdrop-filter: blur(10px);
+    display: flex; overflow: hidden;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    z-index: 30;
+}
+.suggestion-item {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; padding: 8px 4px 10px;
+    cursor: pointer; border-right: 1px solid rgba(255,255,255,0.06);
+    transition: background 0.15s;
+    -webkit-tap-highlight-color: transparent;
+    overflow: hidden;
+}
+.suggestion-item:last-child { border-right: none; }
+.suggestion-item:active { background: rgba(255,255,255,0.06); }
+.suggestion-label {
+    font-family: var(--font); font-size: 0.6rem; font-weight: 700;
+    color: var(--c-accent); text-transform: uppercase; letter-spacing: 0.06em;
+    margin-bottom: 4px; white-space: nowrap;
+}
+.suggestion-marquee-wrap {
+    width: 100%; overflow: hidden; position: relative;
+    height: 1.1rem;
+}
+.suggestion-marquee {
+    display: inline-block; white-space: nowrap;
+    font-family: var(--font); font-size: 0.65rem;
+    color: rgba(245, 240, 232, 0.55);
+    /* Marquee animation is added/removed via JS when content is set */
+}
+.suggestion-marquee.scrolling {
+    animation: marquee-scroll 8s linear infinite;
+}
+@keyframes marquee-scroll {
+    0%   { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+}
+
+/* ── Entry image thumbnail in editor ── */
+.entry-image-preview {
+    margin-bottom: 16px; border-radius: 12px; overflow: hidden;
+    border: 1px solid var(--c-bg-3); position: relative;
+    max-height: 140px;
+}
+.entry-image-preview img {
+    width: 100%; height: 140px; object-fit: cover; display: block;
+}
+

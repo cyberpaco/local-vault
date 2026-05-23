@@ -6,12 +6,12 @@
     <meta name="theme-color" content="#1A1A1A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>Vault</title>
+    <title>Local Vault</title>
     <meta name="description" content="Your secure, private, local-first password vault.">
     <!-- zxcvbn — Dropbox password strength estimator -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
-  <script type="module" crossorigin src="/assets/index-v9KBLS0q.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-Bmu86MiA.css">
+  <script type="module" crossorigin src="/assets/index-ChoD0umA.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-iby-ZgHy.css">
 </head>
 <body>
     <div id="app">
@@ -21,10 +21,9 @@
             <div class="auth-bg-gradient"></div>
             <div class="auth-card">
                 <div class="auth-icon">
-                    <!-- Lock icon — no female/Venus symbol -->
                     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                 </div>
-                <h1 class="auth-title">Vault</h1>
+                <h1 class="auth-title">Local Vault</h1>
                 <p class="auth-subtitle">Your private, encrypted space.</p>
 
                 <form id="auth-form" autocomplete="off">
@@ -35,7 +34,6 @@
                     </div>
 
                     <div class="field-pill">
-                        <!-- Key icon — clean, unambiguous -->
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
                         <input type="password" id="master-password" placeholder="Master password" required autocomplete="current-password">
                     </div>
@@ -62,9 +60,9 @@
         <!-- ═══ DASHBOARD SCREEN ═══ -->
         <div id="dashboard-screen" class="screen">
             <header class="topbar">
-                <span class="topbar-logo">Vault</span>
+                <span class="topbar-logo">Local Vault</span>
                 <div class="topbar-actions">
-                    <button id="btn-export" class="icon-btn" title="Export">
+                    <button id="btn-export" class="icon-btn" title="Export to USB">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
                     <button id="btn-add-entry" class="btn btn-primary">
@@ -118,7 +116,12 @@
                                 Upload
                             </button>
                         </div>
-                        <input type="file" id="ocr-file-input" accept="image/*" capture="environment" hidden>
+                        <input type="file" id="ocr-file-input" accept="image/*" hidden>
+                    </div>
+
+                    <!-- Entry image thumbnail (shown after saving with image) -->
+                    <div id="entry-image-preview" class="entry-image-preview hidden">
+                        <img id="entry-image-thumb" src="" alt="Entry image">
                     </div>
 
                     <!-- Entry Form -->
@@ -148,6 +151,8 @@
                             </button>
                         </div>
 
+                        <!-- Custom Fields section -->
+                        <label class="field-label" id="custom-fields-label" style="display:none">Custom Fields</label>
                         <div id="custom-fields-container" class="custom-fields-container"></div>
                         <button type="button" id="btn-add-custom-field" class="btn-inline" style="margin-bottom: 1.5rem;">+ Add custom field</button>
 
@@ -174,7 +179,11 @@
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
                 <span class="ocr-fs-title">Tap a word to assign it</span>
-                <button id="btn-ocr-done" class="btn btn-primary btn-sm">Done</button>
+                <!-- Two done buttons -->
+                <div class="ocr-done-group">
+                    <button id="btn-ocr-discard" class="btn btn-ghost btn-sm">Done & Discard</button>
+                    <button id="btn-ocr-keep" class="btn btn-primary btn-sm">Done & Keep Photo</button>
+                </div>
             </div>
 
             <div id="ocr-processing-overlay" class="ocr-processing-overlay hidden">
@@ -185,6 +194,34 @@
             <div id="ocr-word-layer" class="ocr-word-layer">
                 <img id="ocr-image" src="" alt="" class="ocr-img">
                 <div id="ocr-words-container" class="ocr-words-container"></div>
+            </div>
+
+            <!-- Suggestion marquee bar (shown below image after OCR) -->
+            <div id="ocr-suggestion-bar" class="ocr-suggestion-bar hidden">
+                <div class="suggestion-item" data-field="title">
+                    <span class="suggestion-label">Title</span>
+                    <div class="suggestion-marquee-wrap">
+                        <span class="suggestion-marquee" id="sugg-title"></span>
+                    </div>
+                </div>
+                <div class="suggestion-item" data-field="username">
+                    <span class="suggestion-label">Username</span>
+                    <div class="suggestion-marquee-wrap">
+                        <span class="suggestion-marquee" id="sugg-username"></span>
+                    </div>
+                </div>
+                <div class="suggestion-item" data-field="password">
+                    <span class="suggestion-label">Password</span>
+                    <div class="suggestion-marquee-wrap">
+                        <span class="suggestion-marquee" id="sugg-password"></span>
+                    </div>
+                </div>
+                <div class="suggestion-item" data-field="tag">
+                    <span class="suggestion-label">Tags</span>
+                    <div class="suggestion-marquee-wrap">
+                        <span class="suggestion-marquee" id="sugg-tags"></span>
+                    </div>
+                </div>
             </div>
         </div>
 

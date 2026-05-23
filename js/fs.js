@@ -2,7 +2,7 @@
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
-import { Share } from '@capacitor/share';
+import { UsbExport } from './usb-export.js';
 
 const INTERNAL_VAULT_PATH = 'internal_vault.vault';
 const PREF_NAME_KEY = 'lastVaultFileName';
@@ -13,7 +13,6 @@ const PREF_NAME_KEY = 'lastVaultFileName';
 export async function initRememberedFile() {
     const { value: name } = await Preferences.get({ key: PREF_NAME_KEY });
     if (name) {
-        // Check if internal file actually exists
         try {
             await Filesystem.stat({ path: INTERNAL_VAULT_PATH, directory: Directory.Data });
             return name;
@@ -32,20 +31,17 @@ export async function selectVaultFile() {
         const result = await FilePicker.pickFiles({ multiple: false });
         const file = result.files[0];
         const name = file.name;
-        
-        let vaultData = "";
-        // Read picked file
-        const readRes = await Filesystem.readFile({ path: file.path, encoding: Encoding.UTF8 });
-        vaultData = readRes.data;
 
-        // Save to secure internal storage for persistent read/write
+        const readRes = await Filesystem.readFile({ path: file.path, encoding: Encoding.UTF8 });
+        const vaultData = readRes.data;
+
         await Filesystem.writeFile({
             path: INTERNAL_VAULT_PATH,
             data: vaultData,
             directory: Directory.Data,
             encoding: Encoding.UTF8
         });
-        
+
         await Preferences.set({ key: PREF_NAME_KEY, value: name });
         return name;
     } catch (e) {
@@ -65,7 +61,6 @@ export async function createNewVaultFile() {
         directory: Directory.Data,
         encoding: Encoding.UTF8
     });
-    
     await Preferences.set({ key: PREF_NAME_KEY, value: name });
     return name;
 }
@@ -95,36 +90,40 @@ export async function writeVaultFile(contents) {
 }
 
 /**
- * Exports data as a plaintext .txt file via the native Share Sheet.
- * The user can pick any destination: USB drive, cloud, email, etc.
+ * Exports vault data (txt + images) to a USB drive chosen by the user.
+ * Opens the native folder picker so the user can navigate to their USB drive.
+ * @param {string} textContent - unencrypted text export
+ * @param {Object} images - { entryId: base64JpegString } from getAllImagesDecrypted()
  */
-export async function exportToTxt(textContent) {
+export async function exportToUsb(textContent, images = {}) {
     try {
-        const fileName = `vault_backup_${Date.now()}.txt`;
+        // 1. Let user pick a folder (they can navigate to USB drive here)
+        const { uri: folderUri } = await UsbExport.pickFolder();
 
-        // 1. Write to the app's cache directory (temp location)
-        const writeResult = await Filesystem.writeFile({
-            path: fileName,
+        // 2. Write the text file
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const txtFileName = `local_vault_export_${timestamp}.txt`;
+        await UsbExport.writeFile({
+            folderUri,
+            fileName: txtFileName,
             data: textContent,
-            directory: Directory.Cache,
-            encoding: Encoding.UTF8
+            mimeType: 'text/plain'
         });
 
-        // 2. Get the full URI to share
-        const fileUri = writeResult.uri;
+        // 3. Write each image into an "images" sub-folder
+        const imageEntries = Object.entries(images);
+        for (const [entryId, base64Jpeg] of imageEntries) {
+            await UsbExport.writeBase64File({
+                folderUri,
+                fileName: `images/${entryId}.jpg`,
+                data: base64Jpeg,
+                mimeType: 'image/jpeg'
+            });
+        }
 
-        // 3. Open the native Share Sheet — user can choose USB drive, 
-        //    "Save to Files", email, cloud storage, etc.
-        await Share.share({
-            title: 'Export Vault Backup',
-            text: 'Save your unencrypted vault backup to a secure location.',
-            url: fileUri,
-            dialogTitle: 'Save vault backup to...'
-        });
-
-        return true;
+        return { success: true, count: imageEntries.length };
     } catch (e) {
-        console.error("Export error:", e);
-        return false;
+        console.error("USB Export error:", e);
+        return { success: false, error: e.message || String(e) };
     }
 }

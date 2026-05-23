@@ -1,10 +1,12 @@
-// app.js – Vault Application Controller
+// app.js – Local Vault Application Controller
 import { encryptData, decryptData }   from './crypto.js';
-import { initRememberedFile, selectVaultFile, createNewVaultFile, readVaultFile, writeVaultFile, exportToTxt } from './fs.js';
+import { initRememberedFile, selectVaultFile, createNewVaultFile, readVaultFile, writeVaultFile, exportToUsb } from './fs.js';
 import { setEntries, getEntries, addEntry, updateEntry, deleteEntry, searchEntries, getAllTags, generateExportText } from './store.js';
 import { preloadWorker, recognizeImage, getImageDimensions } from './ocr.js';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import Panzoom from '@panzoom/panzoom';
+import { suggestFields } from './ocr-suggest.js';
+import { saveEntryImage, loadEntryImage, deleteEntryImage, getAllImagesDecrypted } from './images.js';
 
 /* ── DOM refs ─────────────────────────────────────── */
 const $ = id => document.getElementById(id);
@@ -25,7 +27,7 @@ const strengthBarWrap  = $('strength-bar-wrap');
 const strengthBar      = $('strength-bar');
 const strengthLabel    = $('strength-label');
 
-let _createMode = false; // true when user clicked "Create new vault"
+let _createMode = false;
 
 // Dashboard
 const searchInput  = $('search-input');
@@ -43,12 +45,15 @@ const btnSaveEntry    = $('btn-save-entry');
 const entryForm       = $('entry-form');
 const entryId         = $('entry-id');
 const entryDate       = $('entry-date');
-const entryTitle      = $('entry-title');
+const entryTitleEl    = $('entry-title');
 const entryUsername   = $('entry-username');
 const entryPassword   = $('entry-password');
 const entryTags       = $('entry-tags');
 const customFieldsContainer = $('custom-fields-container');
 const btnAddCustomField     = $('btn-add-custom-field');
+const customFieldsLabel     = $('custom-fields-label');
+const entryImagePreview     = $('entry-image-preview');
+const entryImageThumb       = $('entry-image-thumb');
 
 // OCR
 const btnOcrCamera       = $('btn-ocr-camera');
@@ -60,12 +65,19 @@ const ocrProcessingOvl   = $('ocr-processing-overlay');
 const ocrImage           = $('ocr-image');
 const ocrWordsContainer  = $('ocr-words-container');
 const btnCloseOcr        = $('btn-close-ocr');
-const btnOcrDone         = $('btn-ocr-done');
+const btnOcrDiscard      = $('btn-ocr-discard');
+const btnOcrKeep         = $('btn-ocr-keep');
 const wordPopup          = $('word-popup');
 const wordEditInput      = $('word-edit-input');
+const ocrSuggestionBar   = $('ocr-suggestion-bar');
+const suggTitle          = $('sugg-title');
+const suggUsername       = $('sugg-username');
+const suggPassword       = $('sugg-password');
+const suggTags           = $('sugg-tags');
 
 let currentPassword = '';
-let activeWordEl    = null; // currently highlighted word element
+let activeWordEl    = null;
+let _pendingImageFile = null; // image captured in OCR flow, may be saved or discarded
 
 /* ── Screen transitions ───────────────────────────── */
 function showScreen(id) {
@@ -81,6 +93,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnUnlock.disabled = !masterPassword.value;
     }
 });
+
 btnSelectFile.addEventListener('click', async () => {
     const name = await selectVaultFile();
     if (name) {
@@ -96,117 +109,96 @@ masterPassword.addEventListener('input', () => {
 });
 
 function updateStrengthBar(pw) {
-    if (!pw) {
-        strengthBar.style.width = '0%';
-        strengthLabel.textContent = '—';
-        strengthBar.style.backgroundColor = '';
-        return;
-    }
+    if (!pw) { strengthBar.style.width = '0%'; strengthLabel.textContent = '—'; return; }
     const result = window.zxcvbn ? window.zxcvbn(pw.slice(0, 100)) : { score: 0 };
-    const score  = result.score; // 0-4
+    const score  = result.score;
     const pct    = [8, 28, 52, 76, 100][score];
-    const colors = [
-        '#B03A2E', // 0 — danger red-warm
-        '#C4621D', // 1 — amber warning
-        '#C4A21D', // 2 — yellow
-        '#2D7A4F', // 3 — green
-        '#2D5A3D', // 4 — forest green
-    ];
-    const labels = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'];
+    const colors = ['#B03A2E','#C4621D','#C4A21D','#5D8A3C','#2E7D5A'];
+    const labels = ['Very weak','Weak','Fair','Strong','Very strong'];
     strengthBar.style.width = pct + '%';
     strengthBar.style.backgroundColor = colors[score];
     strengthLabel.textContent = labels[score];
-    strengthLabel.style.color = colors[score];
-}
-
-function setCreateMode(on) {
-    _createMode = on;
-    if (on) {
-        strengthBarWrap.classList.remove('hidden');
-        updateStrengthBar(masterPassword.value);
-    } else {
-        strengthBarWrap.classList.add('hidden');
-    }
 }
 
 btnCreate.addEventListener('click', async () => {
-    setCreateMode(true);
-    if (!masterPassword.value) {
-        masterPassword.focus();
-        authError.textContent = 'Enter a master password first.';
-        return;
-    }
+    _createMode = true;
+    btnCreate.style.display = 'none';
+    strengthBarWrap.classList.remove('hidden');
     const name = await createNewVaultFile();
     if (name) {
         selectedFileName.textContent = name;
-        const encrypted = await encryptData([], masterPassword.value);
-        await writeVaultFile(encrypted);
-        btnUnlock.disabled = false;
-        authError.textContent = 'New vault created. Now tap Unlock.';
-        authError.style.color = 'var(--c-success)';
+        btnUnlock.disabled = !masterPassword.value;
     }
 });
 
-// Entering unlock mode hides strength bar
-btnSelectFile.addEventListener('click', () => setCreateMode(false), { once: false });
-
 authForm.addEventListener('submit', async e => {
     e.preventDefault();
+    const pw = masterPassword.value;
+    currentPassword = pw;
     authError.textContent = '';
-    authError.style.color = '';
-    currentPassword = masterPassword.value;
+    btnUnlock.disabled = true;
+
     try {
-        const raw  = await readVaultFile();
-        const data = await decryptData(raw, currentPassword);
-        setEntries(data);
+        if (_createMode) {
+            setEntries([]);
+            const enc = await encryptData([], pw);
+            await writeVaultFile(enc);
+        } else {
+            const raw = await readVaultFile();
+            if (!raw || !raw.trim()) {
+                setEntries([]);
+            } else {
+                const decrypted = await decryptData(raw, pw);
+                setEntries(Array.isArray(decrypted) ? decrypted : []);
+            }
+        }
         showScreen('dashboard-screen');
         renderDashboard();
-        // Pre-warm OCR worker in the background so it's ready instantly
-        preloadWorker().catch(() => {});
+        preloadWorker();
     } catch (err) {
-        authError.textContent = err.message || 'Incorrect password or corrupted file.';
+        authError.textContent = 'Wrong password or corrupted vault.';
+        btnUnlock.disabled = false;
     }
 });
 
 /* ── Dashboard ────────────────────────────────────── */
 function renderDashboard() {
-    renderHashtags();
+    renderHashtagBar();
     renderEntries();
 }
 
-function renderHashtags() {
+function renderHashtagBar() {
     const tags = getAllTags();
-    hashtagBar.innerHTML = '';
-    tags.forEach(tag => {
-        const chip = document.createElement('button');
-        chip.className = 'hashtag-chip';
-        chip.textContent = `#${tag}`;
-        chip.onclick = () => {
-            searchInput.value = `#${tag}`;
+    hashtagBar.innerHTML = tags.map(t =>
+        `<button class="tag-chip" data-tag="${t}">#${t}</button>`
+    ).join('');
+    hashtagBar.querySelectorAll('.tag-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            searchInput.value = '#' + chip.dataset.tag;
             renderEntries();
-        };
-        hashtagBar.appendChild(chip);
+        });
     });
 }
 
 function renderEntries() {
-    const results = searchEntries(searchInput.value);
+    const q       = searchInput.value.trim();
+    const results = searchEntries(q);
     entriesList.innerHTML = '';
 
     if (!results.length) {
-        entriesList.innerHTML = '<p class="empty-state">No entries yet. Tap + New Entry to start.</p>';
+        entriesList.innerHTML = `<div class="empty-state"><p>No entries yet.</p></div>`;
         return;
     }
 
     results.forEach(entry => {
         const card = document.createElement('div');
         card.className = 'entry-card';
-        card.onclick = () => openEditor(entry);
+        card.addEventListener('click', () => openEditor(entry));
 
-        const dateStr = new Date(entry.date).toLocaleDateString(undefined, {
-            year: 'numeric', month: 'short', day: 'numeric'
-        });
-        const tagsHtml = (entry.tags || []).map(t => `<span class="entry-tag">#${t}</span>`).join('');
+        const dateStr = entry.date
+            ? new Date(entry.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            : '';
+        const tagsHtml = (entry.tags || []).map(t => `<span class="tag-chip">#${t}</span>`).join('');
 
         card.innerHTML = `
             <div class="entry-row">
@@ -227,43 +219,74 @@ function escHtml(str) {
 searchInput.addEventListener('input', renderEntries);
 
 btnExport.addEventListener('click', async () => {
-    await exportToTxt(generateExportText());
+    try {
+        btnExport.disabled = true;
+        const text = generateExportText();
+        const images = await getAllImagesDecrypted(currentPassword);
+        const result = await exportToUsb(text, images);
+        if (result.success) {
+            alert(`Export complete! Saved txt + ${result.count} image(s) to USB.`);
+        } else {
+            alert('Export failed: ' + (result.error || 'Unknown error'));
+        }
+    } catch (e) {
+        alert('Export failed: ' + e.message);
+    } finally {
+        btnExport.disabled = false;
+    }
 });
 
 /* ── Editor Sheet ─────────────────────────────────── */
-function openEditor(entry = null) {
+async function openEditor(entry = null) {
     entryForm.reset();
     customFieldsContainer.innerHTML = '';
+    customFieldsLabel.style.display = 'none';
+    entryImagePreview.classList.add('hidden');
+    _pendingImageFile = null;
+
     if (entry) {
         editorTitle.textContent = 'Edit Entry';
         entryId.value       = entry.id;
         entryDate.value     = entry.date;
-        entryTitle.value    = entry.title;
+        entryTitleEl.value  = entry.title;
         entryUsername.value = entry.username || '';
         entryPassword.value = entry.password || '';
         entryTags.value     = (entry.tags || []).join(', ');
-        
-        if (entry.customFields) {
+
+        if (entry.customFields && entry.customFields.length > 0) {
+            customFieldsLabel.style.display = '';
             entry.customFields.forEach(f => createCustomFieldRow(f.key, f.value));
         }
 
         btnDeleteEntry.style.display = '';
+
+        // Load image thumbnail if it exists
+        const imgUrl = await loadEntryImage(entry.id, currentPassword);
+        if (imgUrl) {
+            entryImageThumb.src = imgUrl;
+            entryImagePreview.classList.remove('hidden');
+        }
     } else {
         editorTitle.textContent = 'New Entry';
         entryId.value = entryDate.value = '';
         btnDeleteEntry.style.display = 'none';
     }
     editorSheet.classList.add('active');
+    editorBackdrop.classList.add('active');
 }
 
-function closeEditor() { editorSheet.classList.remove('active'); }
+function closeEditor() {
+    editorSheet.classList.remove('active');
+    editorBackdrop.classList.remove('active');
+    _pendingImageFile = null;
+}
 
 btnAddEntry.addEventListener('click', () => openEditor());
 btnCloseEditor.addEventListener('click', closeEditor);
 editorBackdrop.addEventListener('click', closeEditor);
 
 btnSaveEntry.addEventListener('click', async () => {
-    if (!entryTitle.value.trim()) { entryTitle.focus(); return; }
+    if (!entryTitleEl.value.trim()) { entryTitleEl.focus(); return; }
 
     const tags = entryTags.value
         .split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
@@ -278,7 +301,7 @@ btnSaveEntry.addEventListener('click', async () => {
     const data = {
         id:       entryId.value || undefined,
         date:     entryId.value ? entryDate.value : undefined,
-        title:    entryTitle.value.trim(),
+        title:    entryTitleEl.value.trim(),
         username: entryUsername.value.trim(),
         password: entryPassword.value,
         tags,
@@ -287,6 +310,15 @@ btnSaveEntry.addEventListener('click', async () => {
 
     if (data.id) updateEntry(data);
     else         addEntry(data);
+
+    // Save image if one was kept from OCR
+    if (_pendingImageFile) {
+        const savedId = data.id || getEntries().find(e => e.title === data.title)?.id;
+        if (savedId) {
+            await saveEntryImage(savedId, _pendingImageFile, currentPassword);
+        }
+        _pendingImageFile = null;
+    }
 
     try {
         const enc = await encryptData(getEntries(), currentPassword);
@@ -301,9 +333,10 @@ btnSaveEntry.addEventListener('click', async () => {
 /* Delete entry */
 btnDeleteEntry.addEventListener('click', async () => {
     const id = entryId.value;
-    if (!id) return; // can't delete a new unsaved entry
+    if (!id) return;
     if (!confirm('Delete this entry permanently?')) return;
     deleteEntry(id);
+    await deleteEntryImage(id);
     try {
         const enc = await encryptData(getEntries(), currentPassword);
         await writeVaultFile(enc);
@@ -315,7 +348,10 @@ btnDeleteEntry.addEventListener('click', async () => {
 });
 
 /* Custom Fields */
-btnAddCustomField.addEventListener('click', () => createCustomFieldRow());
+btnAddCustomField.addEventListener('click', () => {
+    customFieldsLabel.style.display = '';
+    createCustomFieldRow();
+});
 
 function createCustomFieldRow(key = '', value = '') {
     const row = document.createElement('div');
@@ -331,7 +367,10 @@ function createCustomFieldRow(key = '', value = '') {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
     `;
-    row.querySelector('.btn-remove-field').addEventListener('click', () => row.remove());
+    row.querySelector('.btn-remove-field').addEventListener('click', () => {
+        row.remove();
+        if (!customFieldsContainer.children.length) customFieldsLabel.style.display = 'none';
+    });
     customFieldsContainer.appendChild(row);
 }
 
@@ -345,7 +384,7 @@ document.querySelectorAll('.btn-toggle-password').forEach(btn => {
     });
 });
 
-/* ── OCR – Trigger (two separate buttons) ──────────── */
+/* ── OCR – Trigger ──────────────────────────────── */
 btnOcrCamera.addEventListener('click', async () => {
     try {
         const image = await Camera.getPhoto({
@@ -354,8 +393,6 @@ btnOcrCamera.addEventListener('click', async () => {
             resultType: CameraResultType.Uri,
             source: CameraSource.Camera
         });
-        
-        // Convert to File object for the OCR flow
         const response = await fetch(image.webPath);
         const blob = await response.blob();
         const file = new File([blob], "camera.jpg", { type: "image/jpeg" });
@@ -366,7 +403,6 @@ btnOcrCamera.addEventListener('click', async () => {
 });
 
 btnOcrUpload.addEventListener('click', () => {
-    // Remove capture so it opens file picker
     ocrFileInput.removeAttribute('capture');
     ocrFileInput.click();
 });
@@ -378,27 +414,22 @@ ocrFileInput.addEventListener('change', async e => {
     await startOcrFlow(file);
 });
 
+let _currentOcrFile = null;
+let _currentSuggestions = null;
+
 async function startOcrFlow(file) {
-    // Show fullscreen first, then process
+    _currentOcrFile = file;
     ocrFullscreen.classList.remove('hidden');
     ocrProcessingOvl.classList.remove('hidden');
     ocrWordsContainer.innerHTML = '';
     wordPopup.classList.add('hidden');
-    
-    // Cleanup old Panzoom instance if exists
-    if (window._pz) {
-        window._pz.destroy();
-        window._pz = null;
-    }
-    
-    // Reset transform on container
-    ocrWordsContainer.style.transform = '';
+    ocrSuggestionBar.classList.add('hidden');
+
+    if (window._pz) { window._pz.destroy(); window._pz = null; }
 
     try {
-        // Recognize text (returns words with coordinates in original image space)
         const words = await recognizeImage(file);
 
-        // Display original (un-binarized) image in full-screen for a nice look
         const imgUrl = URL.createObjectURL(file);
         await new Promise(resolve => {
             ocrImage.onload = resolve;
@@ -407,16 +438,13 @@ async function startOcrFlow(file) {
 
         ocrProcessingOvl.classList.add('hidden');
         renderWordHighlights(words);
-        
-        // Initialize Panzoom on the entire layer containing the image and words
+
+        // Generate and show suggestions
+        _currentSuggestions = suggestFields(words);
+        showSuggestionBar(_currentSuggestions);
+
         const layer = document.getElementById('ocr-word-layer');
-        window._pz = Panzoom(layer, {
-            maxScale: 5,
-            minScale: 1,
-            contain: 'outside'
-        });
-        
-        // Enable mouse wheel zooming
+        window._pz = Panzoom(layer, { maxScale: 5, minScale: 1, contain: 'outside' });
         layer.parentElement.addEventListener('wheel', window._pz.zoomWithWheel);
 
     } catch (err) {
@@ -426,28 +454,86 @@ async function startOcrFlow(file) {
     }
 }
 
+function showSuggestionBar(s) {
+    setMarquee(suggTitle,    s.title    || '—');
+    setMarquee(suggUsername, s.username || '—');
+    setMarquee(suggPassword, s.password || '—');
+    setMarquee(suggTags,     s.hashtags.length ? s.hashtags.map(h => '#' + h).join(' ') : '—');
+    ocrSuggestionBar.classList.remove('hidden');
+}
+
+function setMarquee(el, text) {
+    el.classList.remove('scrolling');
+    el.textContent = text;
+    // Duplicate text for seamless loop if it overflows
+    const parent = el.parentElement;
+    if (el.scrollWidth > parent.offsetWidth + 10) {
+        el.textContent = text + '\u2003\u2003' + text;
+        el.classList.add('scrolling');
+    }
+}
+
+// Clicking a suggestion banner applies all suggestions at once for that field
+ocrSuggestionBar.querySelectorAll('.suggestion-item').forEach(item => {
+    item.addEventListener('click', () => {
+        if (!_currentSuggestions) return;
+        const field = item.dataset.field;
+        applySuggestion(field);
+    });
+});
+
+function applySuggestion(field) {
+    if (!_currentSuggestions) return;
+    switch(field) {
+        case 'title':
+            if (_currentSuggestions.title) entryTitleEl.value = _currentSuggestions.title;
+            break;
+        case 'username':
+            if (_currentSuggestions.username) entryUsername.value = _currentSuggestions.username;
+            break;
+        case 'password':
+            if (_currentSuggestions.password) entryPassword.value = _currentSuggestions.password;
+            break;
+        case 'tag':
+            if (_currentSuggestions.hashtags.length)
+                entryTags.value = _currentSuggestions.hashtags.join(', ');
+            break;
+    }
+}
+
+/* ── OCR – Done buttons ───────────────────────────── */
+btnOcrDiscard.addEventListener('click', () => {
+    _pendingImageFile = null;
+    closeOcr();
+});
+
+btnOcrKeep.addEventListener('click', () => {
+    // Keep the captured image to be saved with the entry
+    _pendingImageFile = _currentOcrFile;
+    // Show thumbnail in the editor
+    if (_currentOcrFile) {
+        const url = URL.createObjectURL(_currentOcrFile);
+        entryImageThumb.src = url;
+        entryImagePreview.classList.remove('hidden');
+    }
+    closeOcr();
+});
+
 /* ── OCR – Word Highlights ────────────────────────── */
 function renderWordHighlights(words) {
     ocrWordsContainer.innerHTML = '';
-
-    // We need to position word highlights precisely on top of the displayed image.
-    // The image is rendered with object-fit:contain inside the flex layer.
-    // We compute the rendered rect of the image and scale accordingly.
-    const imgRect  = ocrImage.getBoundingClientRect();
+    const imgRect   = ocrImage.getBoundingClientRect();
     const layerRect = ocrImage.parentElement.getBoundingClientRect();
     const { w: natW, h: natH } = getImageDimensions();
-
     const scaleX = imgRect.width  / natW;
     const scaleY = imgRect.height / natH;
-
-    // Offset of image inside the layer
     const offX = imgRect.left - layerRect.left;
     const offY = imgRect.top  - layerRect.top;
 
     words.forEach(word => {
         const el = document.createElement('div');
         el.className   = 'ocr-word-hit';
-        el.textContent = ''; // No text label — just translucent highlight
+        el.textContent = '';
         el.style.left   = `${offX + word.x * scaleX}px`;
         el.style.top    = `${offY + word.y * scaleY}px`;
         el.style.width  = `${word.w * scaleX}px`;
@@ -457,40 +543,30 @@ function renderWordHighlights(words) {
         el.dataset.oy = word.y;
         el.dataset.ow = word.w;
         el.dataset.oh = word.h;
-
-        el.addEventListener('click', e => {
-            e.stopPropagation();
-            selectWord(el, word.text);
-        });
-
+        el.addEventListener('click', e => { e.stopPropagation(); selectWord(el, word.text); });
         ocrWordsContainer.appendChild(el);
     });
 }
 
 function selectWord(el, text) {
-    // Deactivate previous
     if (activeWordEl) activeWordEl.classList.remove('active');
     el.classList.add('active');
     activeWordEl = el;
-
     wordEditInput.value = text;
 
-    // Position popup near the word but keep it on screen
     const elRect  = el.getBoundingClientRect();
-    const pw = 280, ph = 130; // approx popup size
+    const pw = 280, ph = 130;
     let left = elRect.left;
     let top  = elRect.bottom + 8;
-
     if (left + pw > window.innerWidth  - 12) left = window.innerWidth  - pw - 12;
     if (top  + ph > window.innerHeight - 12) top  = elRect.top - ph - 8;
 
     wordPopup.style.left = `${Math.max(12, left)}px`;
     wordPopup.style.top  = `${Math.max(12, top)}px`;
     wordPopup.classList.remove('hidden');
-    // Don't focus the input — keep the keyboard hidden until user taps the text
+    // Don't focus — keep keyboard hidden until user taps the input
 }
 
-// Dismiss popup on background tap
 document.addEventListener('click', e => {
     if (!wordPopup.contains(e.target) && !e.target.classList.contains('ocr-word-hit')) {
         wordPopup.classList.add('hidden');
@@ -507,29 +583,18 @@ document.querySelectorAll('.word-action-btn').forEach(btn => {
 
         switch (field) {
             case 'title':
-                entryTitle.value = entryTitle.value
-                    ? entryTitle.value + ' ' + value
-                    : value;
+                entryTitleEl.value = entryTitleEl.value ? entryTitleEl.value + ' ' + value : value;
                 break;
-            case 'username':
-                entryUsername.value = value;
-                break;
-            case 'password':
-                entryPassword.value = value;
-                break;
+            case 'username': entryUsername.value = value; break;
+            case 'password': entryPassword.value = value; break;
             case 'tag':
-                entryTags.value = entryTags.value
-                    ? entryTags.value + ', ' + value
-                    : value;
+                entryTags.value = entryTags.value ? entryTags.value + ', ' + value : value;
                 break;
         }
 
-        // Flash confirmation
         flash(btn);
-
         wordPopup.classList.add('hidden');
         if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
-        // Dismiss keyboard
         if (document.activeElement) document.activeElement.blur();
     });
 });
@@ -543,25 +608,27 @@ function flash(el) {
 /* ── OCR – Close ──────────────────────────────────── */
 function closeOcr() {
     ocrFullscreen.classList.add('hidden');
+    ocrSuggestionBar.classList.add('hidden');
     wordPopup.classList.add('hidden');
     if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
     URL.revokeObjectURL(ocrImage.src);
+    _currentSuggestions = null;
 }
 
-btnCloseOcr.addEventListener('click', closeOcr);
-btnOcrDone.addEventListener('click', closeOcr);
+btnCloseOcr.addEventListener('click', () => {
+    _pendingImageFile = null;
+    _currentOcrFile = null;
+    closeOcr();
+});
 
-// Re-render highlights on resize (image layout changes)
+// Re-render highlights on resize
 window.addEventListener('resize', () => {
     const hits = [...ocrWordsContainer.querySelectorAll('.ocr-word-hit')];
     if (!hits.length) return;
-    // Recompute positions using stored original coordinates
     const words = hits.map(el => ({
         text: el.dataset.word,
-        x: parseFloat(el.dataset.ox),
-        y: parseFloat(el.dataset.oy),
-        w: parseFloat(el.dataset.ow),
-        h: parseFloat(el.dataset.oh),
+        x: parseFloat(el.dataset.ox), y: parseFloat(el.dataset.oy),
+        w: parseFloat(el.dataset.ow), h: parseFloat(el.dataset.oh),
     }));
     renderWordHighlights(words);
 });

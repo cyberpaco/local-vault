@@ -936,14 +936,24 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 };
 //#endregion
 //#region node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-NaI-H0vE.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-c0tUQTj9.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 //#endregion
 //#region node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-GZyRyymK.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-Bm9qducw.js").then((m) => new m.PreferencesWeb()), []) });
 //#endregion
-//#region node_modules/@capacitor/share/dist/esm/index.js
-var Share = registerPlugin("Share", { web: () => __vitePreload(() => import("./web-DEnQYsvI.js").then((m) => new m.ShareWeb()), []) });
+//#region js/usb-export.js
+var UsbExport = registerPlugin("UsbExport", { web: {
+	pickFolder: async () => {
+		throw new Error("USB export only available on native device");
+	},
+	writeFile: async () => {
+		throw new Error("USB export only available on native device");
+	},
+	writeBase64File: async () => {
+		throw new Error("USB export only available on native device");
+	}
+} });
 //#endregion
 //#region js/fs.js
 var INTERNAL_VAULT_PATH = "internal_vault.vault";
@@ -971,8 +981,7 @@ async function selectVaultFile() {
 	try {
 		const file = (await FilePicker.pickFiles({ multiple: false })).files[0];
 		const name = file.name;
-		let vaultData = "";
-		vaultData = (await Filesystem.readFile({
+		const vaultData = (await Filesystem.readFile({
 			path: file.path,
 			encoding: Encoding.UTF8
 		})).data;
@@ -1031,28 +1040,38 @@ async function writeVaultFile(contents) {
 	});
 }
 /**
-* Exports data as a plaintext .txt file via the native Share Sheet.
-* The user can pick any destination: USB drive, cloud, email, etc.
+* Exports vault data (txt + images) to a USB drive chosen by the user.
+* Opens the native folder picker so the user can navigate to their USB drive.
+* @param {string} textContent - unencrypted text export
+* @param {Object} images - { entryId: base64JpegString } from getAllImagesDecrypted()
 */
-async function exportToTxt(textContent) {
+async function exportToUsb(textContent, images = {}) {
 	try {
-		const fileName = `vault_backup_${Date.now()}.txt`;
-		const fileUri = (await Filesystem.writeFile({
-			path: fileName,
+		const { uri: folderUri } = await UsbExport.pickFolder();
+		const txtFileName = `local_vault_export_${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-").slice(0, 19)}.txt`;
+		await UsbExport.writeFile({
+			folderUri,
+			fileName: txtFileName,
 			data: textContent,
-			directory: Directory.Cache,
-			encoding: Encoding.UTF8
-		})).uri;
-		await Share.share({
-			title: "Export Vault Backup",
-			text: "Save your unencrypted vault backup to a secure location.",
-			url: fileUri,
-			dialogTitle: "Save vault backup to..."
+			mimeType: "text/plain"
 		});
-		return true;
+		const imageEntries = Object.entries(images);
+		for (const [entryId, base64Jpeg] of imageEntries) await UsbExport.writeBase64File({
+			folderUri,
+			fileName: `images/${entryId}.jpg`,
+			data: base64Jpeg,
+			mimeType: "image/jpeg"
+		});
+		return {
+			success: true,
+			count: imageEntries.length
+		};
 	} catch (e) {
-		console.error("Export error:", e);
-		return false;
+		console.error("USB Export error:", e);
+		return {
+			success: false,
+			error: e.message || String(e)
+		};
 	}
 }
 //#endregion
@@ -1114,12 +1133,11 @@ function generateExportText() {
 }
 //#endregion
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/index.js
-var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-DKH7uv1T.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
+var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-hGUGRKsh.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
 //#endregion
 //#region js/ocr.js
 var _imgNaturalW = 0;
 var _imgNaturalH = 0;
-async function preloadWorker() {}
 /**
 * Full OCR pipeline — using Google ML Kit Native APIs
 * Returns array of { text, x, y, w, h } in original image coordinates.
@@ -2372,6 +2390,216 @@ function Panzoom(elem, options) {
 }
 Panzoom.defaultOptions = defaultOptions;
 //#endregion
+//#region js/ocr-suggest.js
+var COMMON_TLDS = [
+	"com",
+	"org",
+	"net",
+	"io",
+	"de",
+	"at",
+	"ch",
+	"uk",
+	"co",
+	"app",
+	"ai",
+	"me",
+	"fr",
+	"it",
+	"es",
+	"ru",
+	"cn",
+	"jp"
+];
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+var URL_RE = /^(https?:\/\/)?([\w-]+\.)+[\w-]{2,}(\/\S*)?$/i;
+var STRONG_PASS_RE = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[\d!@#$%^&*\-_+=]).{6,}$/;
+var PIN_RE = /^\d{4,8}$/;
+/**
+* Given the full array of OCR word objects ({text, x, y, w, h}),
+* returns suggestions: { title, username, password, hashtags }
+*/
+function suggestFields(words) {
+	const texts = words.map((w) => w.text.trim()).filter((t) => t.length > 0);
+	texts.join(" ");
+	let title = "";
+	let username = "";
+	let password = "";
+	const hashtagCandidates = /* @__PURE__ */ new Set();
+	for (const t of texts) {
+		const lower = t.toLowerCase();
+		if (!title && (URL_RE.test(t) || COMMON_TLDS.some((tld) => lower.endsWith("." + tld)))) {
+			title = t;
+			continue;
+		}
+		if (!username && EMAIL_RE.test(t)) {
+			username = t;
+			continue;
+		}
+		if (!password && (STRONG_PASS_RE.test(t) || PIN_RE.test(t))) {
+			password = t;
+			continue;
+		}
+	}
+	if (!title) {
+		const candidate = texts.find((t) => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
+		if (candidate) title = candidate;
+	}
+	if (!username) {
+		const handleLike = texts.find((t) => t.startsWith("@") || /^[\w.\-]+$/.test(t) && t.includes("."));
+		if (handleLike && handleLike !== title) username = handleLike;
+	}
+	if (!password) {
+		const candidates = texts.filter((t) => t !== title && t !== username && t.length >= 6 && /[^a-zA-Z]/.test(t));
+		if (candidates.length) password = candidates.sort((a, b) => b.length - a.length)[0];
+	}
+	const stopWords = new Set([
+		"the",
+		"and",
+		"or",
+		"in",
+		"on",
+		"at",
+		"to",
+		"a",
+		"an",
+		"is",
+		"it",
+		"of",
+		"for",
+		"with",
+		"from",
+		"by"
+	]);
+	for (const t of texts) {
+		if (t === title || t === username || t === password) continue;
+		if (t.length < 3 || t.length > 20) continue;
+		if (/[^a-zA-ZÀ-ÿ]/.test(t)) continue;
+		if (stopWords.has(t.toLowerCase())) continue;
+		hashtagCandidates.add(t.toLowerCase());
+		if (hashtagCandidates.size >= 10) break;
+	}
+	return {
+		title,
+		username,
+		password,
+		hashtags: Array.from(hashtagCandidates).slice(0, 10)
+	};
+}
+//#endregion
+//#region js/images.js
+var IMAGE_DIR = "vault_images";
+/** Ensure the images directory exists */
+async function ensureDir() {
+	try {
+		await Filesystem.mkdir({
+			path: IMAGE_DIR,
+			directory: Directory.Data,
+			recursive: true
+		});
+	} catch (e) {}
+}
+/**
+* Compresses an image File/Blob to JPEG, targeting ≤3MB.
+* Returns a base64 JPEG string.
+*/
+async function compressImage(fileOrBlob) {
+	const MAX_BYTES = 3 * 1024 * 1024;
+	const MAX_DIM = 2e3;
+	const bitmap = await createImageBitmap(fileOrBlob);
+	let { width: w, height: h } = bitmap;
+	const ratio = Math.min(MAX_DIM / w, MAX_DIM / h, 1);
+	w = Math.round(w * ratio);
+	h = Math.round(h * ratio);
+	const canvas = new OffscreenCanvas(w, h);
+	canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
+	bitmap.close();
+	let quality = .85;
+	let blob;
+	for (let attempt = 0; attempt < 6; attempt++) {
+		blob = await canvas.convertToBlob({
+			type: "image/jpeg",
+			quality
+		});
+		if (blob.size <= MAX_BYTES) break;
+		quality *= .75;
+	}
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onloadend = () => resolve(reader.result.split(",")[1]);
+		reader.onerror = reject;
+		reader.readAsDataURL(blob);
+	});
+}
+/**
+* Saves an image for a given entry ID, encrypted.
+* @param {string} entryId
+* @param {File|Blob} imageFile
+* @returns {Promise<void>}
+*/
+async function saveEntryImage(entryId, imageFile, masterPassword) {
+	await ensureDir();
+	const encrypted = await encryptData(await compressImage(imageFile), masterPassword);
+	await Filesystem.writeFile({
+		path: `${IMAGE_DIR}/${entryId}.vault.img`,
+		data: encrypted,
+		directory: Directory.Data,
+		encoding: Encoding.UTF8
+	});
+}
+/**
+* Loads and decrypts an entry's image.
+* @returns {Promise<string|null>} A data URL ("data:image/jpeg;base64,...") or null if not found.
+*/
+async function loadEntryImage(entryId, masterPassword) {
+	try {
+		return `data:image/jpeg;base64,${await decryptData((await Filesystem.readFile({
+			path: `${IMAGE_DIR}/${entryId}.vault.img`,
+			directory: Directory.Data,
+			encoding: Encoding.UTF8
+		})).data, masterPassword)}`;
+	} catch {
+		return null;
+	}
+}
+/**
+* Deletes an entry's image.
+*/
+async function deleteEntryImage(entryId) {
+	try {
+		await Filesystem.deleteFile({
+			path: `${IMAGE_DIR}/${entryId}.vault.img`,
+			directory: Directory.Data
+		});
+	} catch {}
+}
+/**
+* Returns all stored images as a map of {entryId: base64JpegString} (unencrypted).
+* Used for export.
+*/
+async function getAllImagesDecrypted(masterPassword) {
+	try {
+		const list = await Filesystem.readdir({
+			path: IMAGE_DIR,
+			directory: Directory.Data
+		});
+		const result = {};
+		for (const file of list.files) {
+			const name = typeof file === "string" ? file : file.name;
+			if (!name.endsWith(".vault.img")) continue;
+			const entryId = name.replace(".vault.img", "");
+			result[entryId] = await decryptData((await Filesystem.readFile({
+				path: `${IMAGE_DIR}/${name}`,
+				directory: Directory.Data,
+				encoding: Encoding.UTF8
+			})).data, masterPassword);
+		}
+		return result;
+	} catch {
+		return {};
+	}
+}
+//#endregion
 //#region js/app.js
 var $ = (id) => document.getElementById(id);
 var authScreen = $("auth-screen");
@@ -2400,12 +2628,15 @@ var btnSaveEntry = $("btn-save-entry");
 var entryForm = $("entry-form");
 var entryId = $("entry-id");
 var entryDate = $("entry-date");
-var entryTitle = $("entry-title");
+var entryTitleEl = $("entry-title");
 var entryUsername = $("entry-username");
 var entryPassword = $("entry-password");
 var entryTags = $("entry-tags");
 var customFieldsContainer = $("custom-fields-container");
 var btnAddCustomField = $("btn-add-custom-field");
+var customFieldsLabel = $("custom-fields-label");
+var entryImagePreview = $("entry-image-preview");
+var entryImageThumb = $("entry-image-thumb");
 var btnOcrCamera = $("btn-ocr-camera");
 var btnOcrUpload = $("btn-ocr-upload");
 var btnDeleteEntry = $("btn-delete-entry");
@@ -2415,11 +2646,18 @@ var ocrProcessingOvl = $("ocr-processing-overlay");
 var ocrImage = $("ocr-image");
 var ocrWordsContainer = $("ocr-words-container");
 var btnCloseOcr = $("btn-close-ocr");
-var btnOcrDone = $("btn-ocr-done");
+var btnOcrDiscard = $("btn-ocr-discard");
+var btnOcrKeep = $("btn-ocr-keep");
 var wordPopup = $("word-popup");
 var wordEditInput = $("word-edit-input");
+var ocrSuggestionBar = $("ocr-suggestion-bar");
+var suggTitle = $("sugg-title");
+var suggUsername = $("sugg-username");
+var suggPassword = $("sugg-password");
+var suggTags = $("sugg-tags");
 var currentPassword = "";
 var activeWordEl = null;
+var _pendingImageFile = null;
 function showScreen(id) {
 	[authScreen, dashboardScreen].forEach((s) => s.classList.remove("active"));
 	$(id).classList.add("active");
@@ -2447,7 +2685,6 @@ function updateStrengthBar(pw) {
 	if (!pw) {
 		strengthBar.style.width = "0%";
 		strengthLabel.textContent = "—";
-		strengthBar.style.backgroundColor = "";
 		return;
 	}
 	const score = (window.zxcvbn ? window.zxcvbn(pw.slice(0, 100)) : { score: 0 }).score;
@@ -2462,8 +2699,8 @@ function updateStrengthBar(pw) {
 		"#B03A2E",
 		"#C4621D",
 		"#C4A21D",
-		"#2D7A4F",
-		"#2D5A3D"
+		"#5D8A3C",
+		"#2E7D5A"
 	];
 	const labels = [
 		"Very weak",
@@ -2475,81 +2712,72 @@ function updateStrengthBar(pw) {
 	strengthBar.style.width = pct + "%";
 	strengthBar.style.backgroundColor = colors[score];
 	strengthLabel.textContent = labels[score];
-	strengthLabel.style.color = colors[score];
-}
-function setCreateMode(on) {
-	_createMode = on;
-	if (on) {
-		strengthBarWrap.classList.remove("hidden");
-		updateStrengthBar(masterPassword.value);
-	} else strengthBarWrap.classList.add("hidden");
 }
 btnCreate.addEventListener("click", async () => {
-	setCreateMode(true);
-	if (!masterPassword.value) {
-		masterPassword.focus();
-		authError.textContent = "Enter a master password first.";
-		return;
-	}
+	_createMode = true;
+	btnCreate.style.display = "none";
+	strengthBarWrap.classList.remove("hidden");
 	const name = await createNewVaultFile();
 	if (name) {
 		selectedFileName.textContent = name;
-		await writeVaultFile(await encryptData([], masterPassword.value));
-		btnUnlock.disabled = false;
-		authError.textContent = "New vault created. Now tap Unlock.";
-		authError.style.color = "var(--c-success)";
+		btnUnlock.disabled = !masterPassword.value;
 	}
 });
-btnSelectFile.addEventListener("click", () => setCreateMode(false), { once: false });
 authForm.addEventListener("submit", async (e) => {
 	e.preventDefault();
+	const pw = masterPassword.value;
+	currentPassword = pw;
 	authError.textContent = "";
-	authError.style.color = "";
-	currentPassword = masterPassword.value;
+	btnUnlock.disabled = true;
 	try {
-		setEntries(await decryptData(await readVaultFile(), currentPassword));
+		if (_createMode) {
+			setEntries([]);
+			await writeVaultFile(await encryptData([], pw));
+		} else {
+			const raw = await readVaultFile();
+			if (!raw || !raw.trim()) setEntries([]);
+			else {
+				const decrypted = await decryptData(raw, pw);
+				setEntries(Array.isArray(decrypted) ? decrypted : []);
+			}
+		}
 		showScreen("dashboard-screen");
 		renderDashboard();
-		(/* @__PURE__ */ preloadWorker()).catch(() => {});
 	} catch (err) {
-		authError.textContent = err.message || "Incorrect password or corrupted file.";
+		authError.textContent = "Wrong password or corrupted vault.";
+		btnUnlock.disabled = false;
 	}
 });
 function renderDashboard() {
-	renderHashtags();
+	renderHashtagBar();
 	renderEntries();
 }
-function renderHashtags() {
-	const tags = getAllTags();
-	hashtagBar.innerHTML = "";
-	tags.forEach((tag) => {
-		const chip = document.createElement("button");
-		chip.className = "hashtag-chip";
-		chip.textContent = `#${tag}`;
-		chip.onclick = () => {
-			searchInput.value = `#${tag}`;
+function renderHashtagBar() {
+	hashtagBar.innerHTML = getAllTags().map((t) => `<button class="tag-chip" data-tag="${t}">#${t}</button>`).join("");
+	hashtagBar.querySelectorAll(".tag-chip").forEach((chip) => {
+		chip.addEventListener("click", () => {
+			searchInput.value = "#" + chip.dataset.tag;
 			renderEntries();
-		};
-		hashtagBar.appendChild(chip);
+		});
 	});
 }
 function renderEntries() {
-	const results = searchEntries(searchInput.value);
+	const results = searchEntries(searchInput.value.trim());
 	entriesList.innerHTML = "";
 	if (!results.length) {
-		entriesList.innerHTML = "<p class=\"empty-state\">No entries yet. Tap + New Entry to start.</p>";
+		entriesList.innerHTML = `<div class="empty-state"><p>No entries yet.</p></div>`;
 		return;
 	}
 	results.forEach((entry) => {
 		const card = document.createElement("div");
 		card.className = "entry-card";
-		card.onclick = () => openEditor(entry);
-		const dateStr = new Date(entry.date).toLocaleDateString(void 0, {
-			year: "numeric",
+		card.addEventListener("click", () => openEditor(entry));
+		const dateStr = entry.date ? new Date(entry.date).toLocaleDateString("en-US", {
 			month: "short",
-			day: "numeric"
-		});
-		const tagsHtml = (entry.tags || []).map((t) => `<span class="entry-tag">#${t}</span>`).join("");
+			day: "numeric",
+			year: "numeric"
+		}) : "";
+		const tagsHtml = (entry.tags || []).map((t) => `<span class="tag-chip">#${t}</span>`).join("");
 		card.innerHTML = `
             <div class="entry-row">
                 <span class="entry-title">${escHtml(entry.title)}</span>
@@ -2566,37 +2794,60 @@ function escHtml(str) {
 }
 searchInput.addEventListener("input", renderEntries);
 btnExport.addEventListener("click", async () => {
-	await exportToTxt(generateExportText());
+	try {
+		btnExport.disabled = true;
+		const result = await exportToUsb(generateExportText(), await getAllImagesDecrypted(currentPassword));
+		if (result.success) alert(`Export complete! Saved txt + ${result.count} image(s) to USB.`);
+		else alert("Export failed: " + (result.error || "Unknown error"));
+	} catch (e) {
+		alert("Export failed: " + e.message);
+	} finally {
+		btnExport.disabled = false;
+	}
 });
-function openEditor(entry = null) {
+async function openEditor(entry = null) {
 	entryForm.reset();
 	customFieldsContainer.innerHTML = "";
+	customFieldsLabel.style.display = "none";
+	entryImagePreview.classList.add("hidden");
+	_pendingImageFile = null;
 	if (entry) {
 		editorTitle.textContent = "Edit Entry";
 		entryId.value = entry.id;
 		entryDate.value = entry.date;
-		entryTitle.value = entry.title;
+		entryTitleEl.value = entry.title;
 		entryUsername.value = entry.username || "";
 		entryPassword.value = entry.password || "";
 		entryTags.value = (entry.tags || []).join(", ");
-		if (entry.customFields) entry.customFields.forEach((f) => createCustomFieldRow(f.key, f.value));
+		if (entry.customFields && entry.customFields.length > 0) {
+			customFieldsLabel.style.display = "";
+			entry.customFields.forEach((f) => createCustomFieldRow(f.key, f.value));
+		}
 		btnDeleteEntry.style.display = "";
+		const imgUrl = await loadEntryImage(entry.id, currentPassword);
+		if (imgUrl) {
+			entryImageThumb.src = imgUrl;
+			entryImagePreview.classList.remove("hidden");
+		}
 	} else {
 		editorTitle.textContent = "New Entry";
 		entryId.value = entryDate.value = "";
 		btnDeleteEntry.style.display = "none";
 	}
 	editorSheet.classList.add("active");
+	editorBackdrop.classList.add("active");
 }
 function closeEditor() {
 	editorSheet.classList.remove("active");
+	editorBackdrop.classList.remove("active");
+	_pendingImageFile = null;
 }
 btnAddEntry.addEventListener("click", () => openEditor());
 btnCloseEditor.addEventListener("click", closeEditor);
 editorBackdrop.addEventListener("click", closeEditor);
 btnSaveEntry.addEventListener("click", async () => {
-	if (!entryTitle.value.trim()) {
-		entryTitle.focus();
+	if (!entryTitleEl.value.trim()) {
+		entryTitleEl.focus();
 		return;
 	}
 	const tags = entryTags.value.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
@@ -2612,7 +2863,7 @@ btnSaveEntry.addEventListener("click", async () => {
 	const data = {
 		id: entryId.value || void 0,
 		date: entryId.value ? entryDate.value : void 0,
-		title: entryTitle.value.trim(),
+		title: entryTitleEl.value.trim(),
 		username: entryUsername.value.trim(),
 		password: entryPassword.value,
 		tags,
@@ -2620,6 +2871,11 @@ btnSaveEntry.addEventListener("click", async () => {
 	};
 	if (data.id) updateEntry(data);
 	else addEntry(data);
+	if (_pendingImageFile) {
+		const savedId = data.id || getEntries().find((e) => e.title === data.title)?.id;
+		if (savedId) await saveEntryImage(savedId, _pendingImageFile, currentPassword);
+		_pendingImageFile = null;
+	}
 	try {
 		await writeVaultFile(await encryptData(getEntries(), currentPassword));
 		renderDashboard();
@@ -2633,6 +2889,7 @@ btnDeleteEntry.addEventListener("click", async () => {
 	if (!id) return;
 	if (!confirm("Delete this entry permanently?")) return;
 	deleteEntry(id);
+	await deleteEntryImage(id);
 	try {
 		await writeVaultFile(await encryptData(getEntries(), currentPassword));
 		renderDashboard();
@@ -2641,7 +2898,10 @@ btnDeleteEntry.addEventListener("click", async () => {
 		alert("Failed to delete: " + err.message);
 	}
 });
-btnAddCustomField.addEventListener("click", () => createCustomFieldRow());
+btnAddCustomField.addEventListener("click", () => {
+	customFieldsLabel.style.display = "";
+	createCustomFieldRow();
+});
 function createCustomFieldRow(key = "", value = "") {
 	const row = document.createElement("div");
 	row.className = "custom-field-row";
@@ -2656,7 +2916,10 @@ function createCustomFieldRow(key = "", value = "") {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
     `;
-	row.querySelector(".btn-remove-field").addEventListener("click", () => row.remove());
+	row.querySelector(".btn-remove-field").addEventListener("click", () => {
+		row.remove();
+		if (!customFieldsContainer.children.length) customFieldsLabel.style.display = "none";
+	});
 	customFieldsContainer.appendChild(row);
 }
 document.querySelectorAll(".btn-toggle-password").forEach((btn) => {
@@ -2691,16 +2954,19 @@ ocrFileInput.addEventListener("change", async (e) => {
 	if (!file) return;
 	await startOcrFlow(file);
 });
+var _currentOcrFile = null;
+var _currentSuggestions = null;
 async function startOcrFlow(file) {
+	_currentOcrFile = file;
 	ocrFullscreen.classList.remove("hidden");
 	ocrProcessingOvl.classList.remove("hidden");
 	ocrWordsContainer.innerHTML = "";
 	wordPopup.classList.add("hidden");
+	ocrSuggestionBar.classList.add("hidden");
 	if (window._pz) {
 		window._pz.destroy();
 		window._pz = null;
 	}
-	ocrWordsContainer.style.transform = "";
 	try {
 		const words = await recognizeImage(file);
 		const imgUrl = URL.createObjectURL(file);
@@ -2710,6 +2976,8 @@ async function startOcrFlow(file) {
 		});
 		ocrProcessingOvl.classList.add("hidden");
 		renderWordHighlights(words);
+		_currentSuggestions = suggestFields(words);
+		showSuggestionBar(_currentSuggestions);
 		const layer = document.getElementById("ocr-word-layer");
 		window._pz = Panzoom(layer, {
 			maxScale: 5,
@@ -2723,6 +2991,58 @@ async function startOcrFlow(file) {
 		closeOcr();
 	}
 }
+function showSuggestionBar(s) {
+	setMarquee(suggTitle, s.title || "—");
+	setMarquee(suggUsername, s.username || "—");
+	setMarquee(suggPassword, s.password || "—");
+	setMarquee(suggTags, s.hashtags.length ? s.hashtags.map((h) => "#" + h).join(" ") : "—");
+	ocrSuggestionBar.classList.remove("hidden");
+}
+function setMarquee(el, text) {
+	el.classList.remove("scrolling");
+	el.textContent = text;
+	const parent = el.parentElement;
+	if (el.scrollWidth > parent.offsetWidth + 10) {
+		el.textContent = text + "  " + text;
+		el.classList.add("scrolling");
+	}
+}
+ocrSuggestionBar.querySelectorAll(".suggestion-item").forEach((item) => {
+	item.addEventListener("click", () => {
+		if (!_currentSuggestions) return;
+		const field = item.dataset.field;
+		applySuggestion(field);
+	});
+});
+function applySuggestion(field) {
+	if (!_currentSuggestions) return;
+	switch (field) {
+		case "title":
+			if (_currentSuggestions.title) entryTitleEl.value = _currentSuggestions.title;
+			break;
+		case "username":
+			if (_currentSuggestions.username) entryUsername.value = _currentSuggestions.username;
+			break;
+		case "password":
+			if (_currentSuggestions.password) entryPassword.value = _currentSuggestions.password;
+			break;
+		case "tag":
+			if (_currentSuggestions.hashtags.length) entryTags.value = _currentSuggestions.hashtags.join(", ");
+			break;
+	}
+}
+btnOcrDiscard.addEventListener("click", () => {
+	_pendingImageFile = null;
+	closeOcr();
+});
+btnOcrKeep.addEventListener("click", () => {
+	_pendingImageFile = _currentOcrFile;
+	if (_currentOcrFile) {
+		entryImageThumb.src = URL.createObjectURL(_currentOcrFile);
+		entryImagePreview.classList.remove("hidden");
+	}
+	closeOcr();
+});
 function renderWordHighlights(words) {
 	ocrWordsContainer.innerHTML = "";
 	const imgRect = ocrImage.getBoundingClientRect();
@@ -2783,7 +3103,7 @@ document.querySelectorAll(".word-action-btn").forEach((btn) => {
 		if (!value) return;
 		switch (field) {
 			case "title":
-				entryTitle.value = entryTitle.value ? entryTitle.value + " " + value : value;
+				entryTitleEl.value = entryTitleEl.value ? entryTitleEl.value + " " + value : value;
 				break;
 			case "username":
 				entryUsername.value = value;
@@ -2814,15 +3134,20 @@ function flash(el) {
 }
 function closeOcr() {
 	ocrFullscreen.classList.add("hidden");
+	ocrSuggestionBar.classList.add("hidden");
 	wordPopup.classList.add("hidden");
 	if (activeWordEl) {
 		activeWordEl.classList.remove("active");
 		activeWordEl = null;
 	}
 	URL.revokeObjectURL(ocrImage.src);
+	_currentSuggestions = null;
 }
-btnCloseOcr.addEventListener("click", closeOcr);
-btnOcrDone.addEventListener("click", closeOcr);
+btnCloseOcr.addEventListener("click", () => {
+	_pendingImageFile = null;
+	_currentOcrFile = null;
+	closeOcr();
+});
 window.addEventListener("resize", () => {
 	const hits = [...ocrWordsContainer.querySelectorAll(".ocr-word-hit")];
 	if (!hits.length) return;
