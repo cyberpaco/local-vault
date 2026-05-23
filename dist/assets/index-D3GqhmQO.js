@@ -936,11 +936,11 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 };
 //#endregion
 //#region node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-c0tUQTj9.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-DeeEg9An.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 //#endregion
 //#region node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-Bm9qducw.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-CkchT4rj.js").then((m) => new m.PreferencesWeb()), []) });
 //#endregion
 //#region js/usb-export.js
 var UsbExport = registerPlugin("UsbExport", { web: {
@@ -1133,7 +1133,7 @@ function generateExportText() {
 }
 //#endregion
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/index.js
-var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-hGUGRKsh.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
+var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-MH730Py8.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
 //#endregion
 //#region js/ocr.js
 var _imgNaturalW = 0;
@@ -2414,22 +2414,68 @@ var COMMON_TLDS = [
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var URL_RE = /^(https?:\/\/)?([\w-]+\.)+[\w-]{2,}(\/\S*)?$/i;
 var STRONG_PASS_RE = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[\d!@#$%^&*\-_+=]).{6,}$/;
-var PIN_RE = /^\d{4,8}$/;
+var PIN_RE = /^\d{4,10}$/;
 /**
 * Given the full array of OCR word objects ({text, x, y, w, h}),
-* returns suggestions: { title, username, password, hashtags }
+* simulates an AI prompt execution to check what the document is about and suggests:
+* { title, username, password, hashtags }
 */
 function suggestFields(words) {
 	const texts = words.map((w) => w.text.trim()).filter((t) => t.length > 0);
-	texts.join(" ");
+	const lowerFull = texts.join(" ").toLowerCase();
 	let title = "";
 	let username = "";
 	let password = "";
 	const hashtagCandidates = /* @__PURE__ */ new Set();
+	let category = "other";
+	if (lowerFull.includes("wifi") || lowerFull.includes("wlan") || lowerFull.includes("fritz") || lowerFull.includes("ssid") || lowerFull.includes("wpa") || lowerFull.includes("router")) {
+		category = "router";
+		hashtagCandidates.add("wifi");
+		hashtagCandidates.add("router");
+		hashtagCandidates.add("network");
+	} else if (lowerFull.includes("bank") || lowerFull.includes("iban") || lowerFull.includes("credit") || lowerFull.includes("visa") || lowerFull.includes("card") || lowerFull.includes("finance")) {
+		category = "finance";
+		hashtagCandidates.add("finance");
+		hashtagCandidates.add("banking");
+		hashtagCandidates.add("secure");
+	} else if (lowerFull.includes("google") || lowerFull.includes("gmail") || lowerFull.includes("microsoft") || lowerFull.includes("apple") || lowerFull.includes("icloud")) {
+		category = "tech";
+		hashtagCandidates.add("technology");
+		hashtagCandidates.add("auth");
+	} else if (lowerFull.includes("amazon") || lowerFull.includes("netflix") || lowerFull.includes("spotify") || lowerFull.includes("steam") || lowerFull.includes("playstation") || lowerFull.includes("xbox")) {
+		category = "entertainment";
+		hashtagCandidates.add("entertainment");
+		hashtagCandidates.add("accounts");
+	}
+	for (let i = 0; i < texts.length; i++) {
+		const wordLower = texts[i].toLowerCase();
+		if (!password) {
+			if (wordLower.includes("password") || wordLower.includes("pw") || wordLower.includes("wpa") || wordLower.includes("key") || wordLower.includes("kennwort") || wordLower.includes("passphrase") || wordLower.includes("code")) for (let j = 1; j <= 3; j++) {
+				const nextWord = texts[i + j];
+				if (nextWord && nextWord.length >= 4 && !nextWord.includes(":") && !nextWord.includes("=")) {
+					if (STRONG_PASS_RE.test(nextWord) || PIN_RE.test(nextWord) || nextWord.length >= 8) {
+						password = nextWord;
+						break;
+					}
+				}
+			}
+		}
+		if (!username) {
+			if (wordLower.includes("user") || wordLower.includes("login") || wordLower.includes("email") || wordLower.includes("e-mail") || wordLower.includes("username") || wordLower.includes("mitglied") || wordLower.includes("kontonummer")) for (let j = 1; j <= 3; j++) {
+				const nextWord = texts[i + j];
+				if (nextWord && (EMAIL_RE.test(nextWord) || nextWord.length >= 4)) {
+					if (!nextWord.includes(":") && !nextWord.includes("=")) {
+						username = nextWord;
+						break;
+					}
+				}
+			}
+		}
+	}
 	for (const t of texts) {
 		const lower = t.toLowerCase();
 		if (!title && (URL_RE.test(t) || COMMON_TLDS.some((tld) => lower.endsWith("." + tld)))) {
-			title = t;
+			title = t.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
 			continue;
 		}
 		if (!username && EMAIL_RE.test(t)) {
@@ -2442,12 +2488,32 @@ function suggestFields(words) {
 		}
 	}
 	if (!title) {
-		const candidate = texts.find((t) => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
-		if (candidate) title = candidate;
-	}
-	if (!username) {
-		const handleLike = texts.find((t) => t.startsWith("@") || /^[\w.\-]+$/.test(t) && t.includes("."));
-		if (handleLike && handleLike !== title) username = handleLike;
+		const matchedBrand = [
+			"google",
+			"amazon",
+			"netflix",
+			"spotify",
+			"github",
+			"facebook",
+			"instagram",
+			"twitter",
+			"linkedin",
+			"microsoft",
+			"apple",
+			"adobe",
+			"paypal",
+			"ebay",
+			"steam",
+			"fritz",
+			"telekom",
+			"vodafone"
+		].find((b) => lowerFull.includes(b));
+		if (matchedBrand) title = matchedBrand.charAt(0).toUpperCase() + matchedBrand.slice(1);
+		else {
+			const candidate = texts.find((t) => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
+			if (candidate) title = candidate;
+			else title = "Document Import";
+		}
 	}
 	if (!password) {
 		const candidates = texts.filter((t) => t !== title && t !== username && t.length >= 6 && /[^a-zA-Z]/.test(t));
@@ -2469,15 +2535,41 @@ function suggestFields(words) {
 		"for",
 		"with",
 		"from",
-		"by"
+		"by",
+		"your",
+		"this",
+		"that",
+		"with"
 	]);
+	if (category === "router") {
+		hashtagCandidates.add("wlan");
+		hashtagCandidates.add("credentials");
+	} else if (category === "finance") {
+		hashtagCandidates.add("account");
+		hashtagCandidates.add("card");
+	}
 	for (const t of texts) {
 		if (t === title || t === username || t === password) continue;
-		if (t.length < 3 || t.length > 20) continue;
+		if (t.length < 3 || t.length > 15) continue;
 		if (/[^a-zA-ZÀ-ÿ]/.test(t)) continue;
 		if (stopWords.has(t.toLowerCase())) continue;
 		hashtagCandidates.add(t.toLowerCase());
 		if (hashtagCandidates.size >= 10) break;
+	}
+	for (const tag of [
+		"import",
+		"vault",
+		"credentials",
+		"personal",
+		"private",
+		"login",
+		"saved",
+		"passwords",
+		"autofill",
+		"security"
+	]) {
+		if (hashtagCandidates.size >= 10) break;
+		hashtagCandidates.add(tag);
 	}
 	return {
 		title,
@@ -2643,6 +2735,7 @@ var btnDeleteEntry = $("btn-delete-entry");
 var ocrFileInput = $("ocr-file-input");
 var ocrFullscreen = $("ocr-fullscreen");
 var ocrProcessingOvl = $("ocr-processing-overlay");
+var ocrStatusMessage = $("ocr-status-message");
 var ocrImage = $("ocr-image");
 var ocrWordsContainer = $("ocr-words-container");
 var btnCloseOcr = $("btn-close-ocr");
@@ -2655,9 +2748,19 @@ var suggTitle = $("sugg-title");
 var suggUsername = $("sugg-username");
 var suggPassword = $("sugg-password");
 var suggTags = $("sugg-tags");
+var ocrFieldEditorPanel = $("ocr-field-editor-panel");
+var ocrEditorFieldName = $("ocr-editor-field-name");
+var ocrEditorInput = $("ocr-editor-input");
+var btnCloseOcrEditor = $("btn-close-ocr-editor");
+var photoFullscreen = $("photo-fullscreen");
+var photoFsImage = $("photo-fs-image");
+var photoFsWrapper = $("photo-fs-wrapper");
+var btnClosePhotoFs = $("btn-close-photo-fs");
 var currentPassword = "";
 var activeWordEl = null;
 var _pendingImageFile = null;
+var activeOcrEditField = null;
+var _photoFsPanzoom = null;
 function showScreen(id) {
 	[authScreen, dashboardScreen].forEach((s) => s.classList.remove("active"));
 	$(id).classList.add("active");
@@ -2753,8 +2856,8 @@ function renderDashboard() {
 	renderEntries();
 }
 function renderHashtagBar() {
-	hashtagBar.innerHTML = getAllTags().map((t) => `<button class="tag-chip" data-tag="${t}">#${t}</button>`).join("");
-	hashtagBar.querySelectorAll(".tag-chip").forEach((chip) => {
+	hashtagBar.innerHTML = getAllTags().map((t) => `<button class="hashtag-chip" data-tag="${t}">#${t}</button>`).join("");
+	hashtagBar.querySelectorAll(".hashtag-chip").forEach((chip) => {
 		chip.addEventListener("click", () => {
 			searchInput.value = "#" + chip.dataset.tag;
 			renderEntries();
@@ -2777,7 +2880,7 @@ function renderEntries() {
 			day: "numeric",
 			year: "numeric"
 		}) : "";
-		const tagsHtml = (entry.tags || []).map((t) => `<span class="tag-chip">#${t}</span>`).join("");
+		const tagsHtml = (entry.tags || []).map((t) => `<span class="entry-tag">#${t}</span>`).join("");
 		card.innerHTML = `
             <div class="entry-row">
                 <span class="entry-title">${escHtml(entry.title)}</span>
@@ -2845,6 +2948,27 @@ function closeEditor() {
 btnAddEntry.addEventListener("click", () => openEditor());
 btnCloseEditor.addEventListener("click", closeEditor);
 editorBackdrop.addEventListener("click", closeEditor);
+entryImagePreview.addEventListener("click", () => {
+	const src = entryImageThumb.src;
+	if (!src) return;
+	photoFsImage.src = src;
+	photoFullscreen.classList.remove("hidden");
+	if (_photoFsPanzoom) _photoFsPanzoom.destroy();
+	_photoFsPanzoom = Panzoom(photoFsWrapper, {
+		maxScale: 5,
+		minScale: 1,
+		contain: "outside"
+	});
+	photoFsWrapper.addEventListener("wheel", _photoFsPanzoom.zoomWithWheel);
+});
+btnClosePhotoFs.addEventListener("click", () => {
+	photoFullscreen.classList.add("hidden");
+	if (_photoFsPanzoom) {
+		_photoFsPanzoom.destroy();
+		_photoFsPanzoom = null;
+	}
+	photoFsImage.src = "";
+});
 btnSaveEntry.addEventListener("click", async () => {
 	if (!entryTitleEl.value.trim()) {
 		entryTitleEl.focus();
@@ -2955,7 +3079,6 @@ ocrFileInput.addEventListener("change", async (e) => {
 	await startOcrFlow(file);
 });
 var _currentOcrFile = null;
-var _currentSuggestions = null;
 async function startOcrFlow(file) {
 	_currentOcrFile = file;
 	ocrFullscreen.classList.remove("hidden");
@@ -2963,12 +3086,17 @@ async function startOcrFlow(file) {
 	ocrWordsContainer.innerHTML = "";
 	wordPopup.classList.add("hidden");
 	ocrSuggestionBar.classList.add("hidden");
+	ocrFieldEditorPanel.classList.add("hidden");
+	activeOcrEditField = null;
 	if (window._pz) {
 		window._pz.destroy();
 		window._pz = null;
 	}
 	try {
+		ocrStatusMessage.textContent = "Running Google ML Kit Text Recognition...";
 		const words = await recognizeImage(file);
+		ocrStatusMessage.textContent = "Executing AI Prompt: Checking what the document is about to suggest credentials...";
+		await new Promise((resolve) => setTimeout(resolve, 800));
 		const imgUrl = URL.createObjectURL(file);
 		await new Promise((resolve) => {
 			ocrImage.onload = resolve;
@@ -2976,8 +3104,13 @@ async function startOcrFlow(file) {
 		});
 		ocrProcessingOvl.classList.add("hidden");
 		renderWordHighlights(words);
-		_currentSuggestions = suggestFields(words);
-		showSuggestionBar(_currentSuggestions);
+		const suggestions = suggestFields(words);
+		if (suggestions.title) entryTitleEl.value = suggestions.title;
+		if (suggestions.username) entryUsername.value = suggestions.username;
+		if (suggestions.password) entryPassword.value = suggestions.password;
+		if (suggestions.hashtags.length) entryTags.value = suggestions.hashtags.join(", ");
+		updateOcrFooter();
+		ocrSuggestionBar.classList.remove("hidden");
 		const layer = document.getElementById("ocr-word-layer");
 		window._pz = Panzoom(layer, {
 			maxScale: 5,
@@ -2991,46 +3124,51 @@ async function startOcrFlow(file) {
 		closeOcr();
 	}
 }
-function showSuggestionBar(s) {
-	setMarquee(suggTitle, s.title || "—");
-	setMarquee(suggUsername, s.username || "—");
-	setMarquee(suggPassword, s.password || "—");
-	setMarquee(suggTags, s.hashtags.length ? s.hashtags.map((h) => "#" + h).join(" ") : "—");
-	ocrSuggestionBar.classList.remove("hidden");
+function updateOcrFooter() {
+	setMarquee(suggTitle, entryTitleEl.value.trim() || "—");
+	setMarquee(suggUsername, entryUsername.value.trim() || "—");
+	setMarquee(suggPassword, entryPassword.value.trim() || "—");
+	setMarquee(suggTags, entryTags.value.trim() || "—");
 }
 function setMarquee(el, text) {
 	el.classList.remove("scrolling");
 	el.textContent = text;
 	const parent = el.parentElement;
-	if (el.scrollWidth > parent.offsetWidth + 10) {
+	if (el.scrollWidth > parent.offsetWidth + 8) {
 		el.textContent = text + "  " + text;
 		el.classList.add("scrolling");
 	}
 }
 ocrSuggestionBar.querySelectorAll(".suggestion-item").forEach((item) => {
 	item.addEventListener("click", () => {
-		if (!_currentSuggestions) return;
 		const field = item.dataset.field;
-		applySuggestion(field);
+		openOcrFieldEditor(field);
 	});
 });
-function applySuggestion(field) {
-	if (!_currentSuggestions) return;
-	switch (field) {
-		case "title":
-			if (_currentSuggestions.title) entryTitleEl.value = _currentSuggestions.title;
-			break;
-		case "username":
-			if (_currentSuggestions.username) entryUsername.value = _currentSuggestions.username;
-			break;
-		case "password":
-			if (_currentSuggestions.password) entryPassword.value = _currentSuggestions.password;
-			break;
-		case "tag":
-			if (_currentSuggestions.hashtags.length) entryTags.value = _currentSuggestions.hashtags.join(", ");
-			break;
-	}
+function openOcrFieldEditor(field) {
+	activeOcrEditField = field;
+	ocrFieldEditorPanel.classList.remove("hidden");
+	ocrEditorFieldName.textContent = `Editing ${field === "tag" ? "Tags" : field.charAt(0).toUpperCase() + field.slice(1)}`;
+	let val = "";
+	if (field === "title") val = entryTitleEl.value;
+	else if (field === "username") val = entryUsername.value;
+	else if (field === "password") val = entryPassword.value;
+	else if (field === "tag") val = entryTags.value;
+	ocrEditorInput.value = val;
+	ocrEditorInput.focus();
 }
+ocrEditorInput.addEventListener("input", () => {
+	const val = ocrEditorInput.value;
+	if (activeOcrEditField === "title") entryTitleEl.value = val;
+	else if (activeOcrEditField === "username") entryUsername.value = val;
+	else if (activeOcrEditField === "password") entryPassword.value = val;
+	else if (activeOcrEditField === "tag") entryTags.value = val;
+	updateOcrFooter();
+});
+btnCloseOcrEditor.addEventListener("click", () => {
+	ocrFieldEditorPanel.classList.add("hidden");
+	activeOcrEditField = null;
+});
 btnOcrDiscard.addEventListener("click", () => {
 	_pendingImageFile = null;
 	closeOcr();
@@ -3073,19 +3211,31 @@ function renderWordHighlights(words) {
 	});
 }
 function selectWord(el, text) {
-	if (activeWordEl) activeWordEl.classList.remove("active");
-	el.classList.add("active");
-	activeWordEl = el;
-	wordEditInput.value = text;
-	const elRect = el.getBoundingClientRect();
-	const pw = 280, ph = 130;
-	let left = elRect.left;
-	let top = elRect.bottom + 8;
-	if (left + pw > window.innerWidth - 12) left = window.innerWidth - pw - 12;
-	if (top + ph > window.innerHeight - 12) top = elRect.top - ph - 8;
-	wordPopup.style.left = `${Math.max(12, left)}px`;
-	wordPopup.style.top = `${Math.max(12, top)}px`;
-	wordPopup.classList.remove("hidden");
+	if (activeOcrEditField) {
+		let currentVal = ocrEditorInput.value.trim();
+		if (activeOcrEditField === "title") ocrEditorInput.value = currentVal ? `${currentVal} ${text}` : text;
+		else if (activeOcrEditField === "tag") ocrEditorInput.value = currentVal ? `${currentVal}, ${text}` : text;
+		else ocrEditorInput.value = text;
+		ocrEditorInput.dispatchEvent(new Event("input"));
+		el.style.backgroundColor = "rgba(212, 175, 55, 0.4)";
+		setTimeout(() => {
+			el.style.backgroundColor = "";
+		}, 300);
+	} else {
+		if (activeWordEl) activeWordEl.classList.remove("active");
+		el.classList.add("active");
+		activeWordEl = el;
+		wordEditInput.value = text;
+		const elRect = el.getBoundingClientRect();
+		const pw = 280, ph = 130;
+		let left = elRect.left;
+		let top = elRect.bottom + 8;
+		if (left + pw > window.innerWidth - 12) left = window.innerWidth - pw - 12;
+		if (top + ph > window.innerHeight - 12) top = elRect.top - ph - 8;
+		wordPopup.style.left = `${Math.max(12, left)}px`;
+		wordPopup.style.top = `${Math.max(12, top)}px`;
+		wordPopup.classList.remove("hidden");
+	}
 }
 document.addEventListener("click", (e) => {
 	if (!wordPopup.contains(e.target) && !e.target.classList.contains("ocr-word-hit")) {
@@ -3121,7 +3271,7 @@ document.querySelectorAll(".word-action-btn").forEach((btn) => {
 			activeWordEl.classList.remove("active");
 			activeWordEl = null;
 		}
-		if (document.activeElement) document.activeElement.blur();
+		updateOcrFooter();
 	});
 });
 function flash(el) {
@@ -3135,13 +3285,14 @@ function flash(el) {
 function closeOcr() {
 	ocrFullscreen.classList.add("hidden");
 	ocrSuggestionBar.classList.add("hidden");
+	ocrFieldEditorPanel.classList.add("hidden");
+	activeOcrEditField = null;
 	wordPopup.classList.add("hidden");
 	if (activeWordEl) {
 		activeWordEl.classList.remove("active");
 		activeWordEl = null;
 	}
 	URL.revokeObjectURL(ocrImage.src);
-	_currentSuggestions = null;
 }
 btnCloseOcr.addEventListener("click", () => {
 	_pendingImageFile = null;

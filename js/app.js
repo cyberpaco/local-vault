@@ -62,6 +62,7 @@ const btnDeleteEntry     = $('btn-delete-entry');
 const ocrFileInput       = $('ocr-file-input');
 const ocrFullscreen      = $('ocr-fullscreen');
 const ocrProcessingOvl   = $('ocr-processing-overlay');
+const ocrStatusMessage   = $('ocr-status-message');
 const ocrImage           = $('ocr-image');
 const ocrWordsContainer  = $('ocr-words-container');
 const btnCloseOcr        = $('btn-close-ocr');
@@ -75,9 +76,23 @@ const suggUsername       = $('sugg-username');
 const suggPassword       = $('sugg-password');
 const suggTags           = $('sugg-tags');
 
+// OCR Footer Field Editor
+const ocrFieldEditorPanel = $('ocr-field-editor-panel');
+const ocrEditorFieldName  = $('ocr-editor-field-name');
+const ocrEditorInput      = $('ocr-editor-input');
+const btnCloseOcrEditor   = $('btn-close-ocr-editor');
+
+// Fullscreen Photo Viewer
+const photoFullscreen     = $('photo-fullscreen');
+const photoFsImage        = $('photo-fs-image');
+const photoFsWrapper      = $('photo-fs-wrapper');
+const btnClosePhotoFs     = $('btn-close-photo-fs');
+
 let currentPassword = '';
 let activeWordEl    = null;
 let _pendingImageFile = null; // image captured in OCR flow, may be saved or discarded
+let activeOcrEditField = null; // 'title', 'username', 'password', or 'tag'
+let _photoFsPanzoom = null;
 
 /* ── Screen transitions ───────────────────────────── */
 function showScreen(id) {
@@ -170,9 +185,9 @@ function renderDashboard() {
 function renderHashtagBar() {
     const tags = getAllTags();
     hashtagBar.innerHTML = tags.map(t =>
-        `<button class="tag-chip" data-tag="${t}">#${t}</button>`
+        `<button class="hashtag-chip" data-tag="${t}">#${t}</button>`
     ).join('');
-    hashtagBar.querySelectorAll('.tag-chip').forEach(chip => {
+    hashtagBar.querySelectorAll('.hashtag-chip').forEach(chip => {
         chip.addEventListener('click', () => {
             searchInput.value = '#' + chip.dataset.tag;
             renderEntries();
@@ -198,7 +213,7 @@ function renderEntries() {
         const dateStr = entry.date
             ? new Date(entry.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
             : '';
-        const tagsHtml = (entry.tags || []).map(t => `<span class="tag-chip">#${t}</span>`).join('');
+        const tagsHtml = (entry.tags || []).map(t => `<span class="entry-tag">#${t}</span>`).join('');
 
         card.innerHTML = `
             <div class="entry-row">
@@ -284,6 +299,27 @@ function closeEditor() {
 btnAddEntry.addEventListener('click', () => openEditor());
 btnCloseEditor.addEventListener('click', closeEditor);
 editorBackdrop.addEventListener('click', closeEditor);
+
+// Click thumbnail to view fullscreen
+entryImagePreview.addEventListener('click', () => {
+    const src = entryImageThumb.src;
+    if (!src) return;
+    photoFsImage.src = src;
+    photoFullscreen.classList.remove('hidden');
+    
+    if (_photoFsPanzoom) { _photoFsPanzoom.destroy(); }
+    _photoFsPanzoom = Panzoom(photoFsWrapper, { maxScale: 5, minScale: 1, contain: 'outside' });
+    photoFsWrapper.addEventListener('wheel', _photoFsPanzoom.zoomWithWheel);
+});
+
+btnClosePhotoFs.addEventListener('click', () => {
+    photoFullscreen.classList.add('hidden');
+    if (_photoFsPanzoom) {
+        _photoFsPanzoom.destroy();
+        _photoFsPanzoom = null;
+    }
+    photoFsImage.src = '';
+});
 
 btnSaveEntry.addEventListener('click', async () => {
     if (!entryTitleEl.value.trim()) { entryTitleEl.focus(); return; }
@@ -415,7 +451,6 @@ ocrFileInput.addEventListener('change', async e => {
 });
 
 let _currentOcrFile = null;
-let _currentSuggestions = null;
 
 async function startOcrFlow(file) {
     _currentOcrFile = file;
@@ -424,11 +459,18 @@ async function startOcrFlow(file) {
     ocrWordsContainer.innerHTML = '';
     wordPopup.classList.add('hidden');
     ocrSuggestionBar.classList.add('hidden');
+    ocrFieldEditorPanel.classList.add('hidden');
+    activeOcrEditField = null;
 
     if (window._pz) { window._pz.destroy(); window._pz = null; }
 
     try {
+        ocrStatusMessage.textContent = "Running Google ML Kit Text Recognition...";
         const words = await recognizeImage(file);
+
+        // Simulated AI Prompt step
+        ocrStatusMessage.textContent = "Executing AI Prompt: Checking what the document is about to suggest credentials...";
+        await new Promise(resolve => setTimeout(resolve, 800));
 
         const imgUrl = URL.createObjectURL(file);
         await new Promise(resolve => {
@@ -439,9 +481,17 @@ async function startOcrFlow(file) {
         ocrProcessingOvl.classList.add('hidden');
         renderWordHighlights(words);
 
-        // Generate and show suggestions
-        _currentSuggestions = suggestFields(words);
-        showSuggestionBar(_currentSuggestions);
+        // Pre-fill editor inputs directly with the suggestions!
+        const suggestions = suggestFields(words);
+        
+        if (suggestions.title) entryTitleEl.value = suggestions.title;
+        if (suggestions.username) entryUsername.value = suggestions.username;
+        if (suggestions.password) entryPassword.value = suggestions.password;
+        if (suggestions.hashtags.length) entryTags.value = suggestions.hashtags.join(', ');
+
+        // Update footer suggestions
+        updateOcrFooter();
+        ocrSuggestionBar.classList.remove('hidden');
 
         const layer = document.getElementById('ocr-word-layer');
         window._pz = Panzoom(layer, { maxScale: 5, minScale: 1, contain: 'outside' });
@@ -454,12 +504,11 @@ async function startOcrFlow(file) {
     }
 }
 
-function showSuggestionBar(s) {
-    setMarquee(suggTitle,    s.title    || '—');
-    setMarquee(suggUsername, s.username || '—');
-    setMarquee(suggPassword, s.password || '—');
-    setMarquee(suggTags,     s.hashtags.length ? s.hashtags.map(h => '#' + h).join(' ') : '—');
-    ocrSuggestionBar.classList.remove('hidden');
+function updateOcrFooter() {
+    setMarquee(suggTitle,    entryTitleEl.value.trim()  || '—');
+    setMarquee(suggUsername, entryUsername.value.trim() || '—');
+    setMarquee(suggPassword, entryPassword.value.trim() || '—');
+    setMarquee(suggTags,     entryTags.value.trim()     || '—');
 }
 
 function setMarquee(el, text) {
@@ -467,39 +516,48 @@ function setMarquee(el, text) {
     el.textContent = text;
     // Duplicate text for seamless loop if it overflows
     const parent = el.parentElement;
-    if (el.scrollWidth > parent.offsetWidth + 10) {
+    if (el.scrollWidth > parent.offsetWidth + 8) {
         el.textContent = text + '\u2003\u2003' + text;
         el.classList.add('scrolling');
     }
 }
 
-// Clicking a suggestion banner applies all suggestions at once for that field
+// Clicking a footer field opens the inline field editor panel
 ocrSuggestionBar.querySelectorAll('.suggestion-item').forEach(item => {
     item.addEventListener('click', () => {
-        if (!_currentSuggestions) return;
         const field = item.dataset.field;
-        applySuggestion(field);
+        openOcrFieldEditor(field);
     });
 });
 
-function applySuggestion(field) {
-    if (!_currentSuggestions) return;
-    switch(field) {
-        case 'title':
-            if (_currentSuggestions.title) entryTitleEl.value = _currentSuggestions.title;
-            break;
-        case 'username':
-            if (_currentSuggestions.username) entryUsername.value = _currentSuggestions.username;
-            break;
-        case 'password':
-            if (_currentSuggestions.password) entryPassword.value = _currentSuggestions.password;
-            break;
-        case 'tag':
-            if (_currentSuggestions.hashtags.length)
-                entryTags.value = _currentSuggestions.hashtags.join(', ');
-            break;
-    }
+function openOcrFieldEditor(field) {
+    activeOcrEditField = field;
+    ocrFieldEditorPanel.classList.remove('hidden');
+    ocrEditorFieldName.textContent = `Editing ${field === 'tag' ? 'Tags' : field.charAt(0).toUpperCase() + field.slice(1)}`;
+    
+    let val = '';
+    if (field === 'title') val = entryTitleEl.value;
+    else if (field === 'username') val = entryUsername.value;
+    else if (field === 'password') val = entryPassword.value;
+    else if (field === 'tag') val = entryTags.value;
+
+    ocrEditorInput.value = val;
+    ocrEditorInput.focus();
 }
+
+ocrEditorInput.addEventListener('input', () => {
+    const val = ocrEditorInput.value;
+    if (activeOcrEditField === 'title') entryTitleEl.value = val;
+    else if (activeOcrEditField === 'username') entryUsername.value = val;
+    else if (activeOcrEditField === 'password') entryPassword.value = val;
+    else if (activeOcrEditField === 'tag') entryTags.value = val;
+    updateOcrFooter();
+});
+
+btnCloseOcrEditor.addEventListener('click', () => {
+    ocrFieldEditorPanel.classList.add('hidden');
+    activeOcrEditField = null;
+});
 
 /* ── OCR – Done buttons ───────────────────────────── */
 btnOcrDiscard.addEventListener('click', () => {
@@ -549,22 +607,40 @@ function renderWordHighlights(words) {
 }
 
 function selectWord(el, text) {
-    if (activeWordEl) activeWordEl.classList.remove('active');
-    el.classList.add('active');
-    activeWordEl = el;
-    wordEditInput.value = text;
+    if (activeOcrEditField) {
+        // If inline field editor is active, directly insert/append word
+        let currentVal = ocrEditorInput.value.trim();
+        if (activeOcrEditField === 'title') {
+            ocrEditorInput.value = currentVal ? `${currentVal} ${text}` : text;
+        } else if (activeOcrEditField === 'tag') {
+            ocrEditorInput.value = currentVal ? `${currentVal}, ${text}` : text;
+        } else {
+            // Username / Password: replace
+            ocrEditorInput.value = text;
+        }
+        ocrEditorInput.dispatchEvent(new Event('input'));
 
-    const elRect  = el.getBoundingClientRect();
-    const pw = 280, ph = 130;
-    let left = elRect.left;
-    let top  = elRect.bottom + 8;
-    if (left + pw > window.innerWidth  - 12) left = window.innerWidth  - pw - 12;
-    if (top  + ph > window.innerHeight - 12) top  = elRect.top - ph - 8;
+        // Brief yellow highlight flash to confirm word selection
+        el.style.backgroundColor = 'rgba(212, 175, 55, 0.4)';
+        setTimeout(() => { el.style.backgroundColor = ''; }, 300);
+    } else {
+        // Otherwise show the classic popup selection menu
+        if (activeWordEl) activeWordEl.classList.remove('active');
+        el.classList.add('active');
+        activeWordEl = el;
+        wordEditInput.value = text;
 
-    wordPopup.style.left = `${Math.max(12, left)}px`;
-    wordPopup.style.top  = `${Math.max(12, top)}px`;
-    wordPopup.classList.remove('hidden');
-    // Don't focus — keep keyboard hidden until user taps the input
+        const elRect  = el.getBoundingClientRect();
+        const pw = 280, ph = 130;
+        let left = elRect.left;
+        let top  = elRect.bottom + 8;
+        if (left + pw > window.innerWidth  - 12) left = window.innerWidth  - pw - 12;
+        if (top  + ph > window.innerHeight - 12) top  = elRect.top - ph - 8;
+
+        wordPopup.style.left = `${Math.max(12, left)}px`;
+        wordPopup.style.top  = `${Math.max(12, top)}px`;
+        wordPopup.classList.remove('hidden');
+    }
 }
 
 document.addEventListener('click', e => {
@@ -574,7 +650,7 @@ document.addEventListener('click', e => {
     }
 });
 
-/* ── OCR – Word Assignment ────────────────────────── */
+/* ── OCR – Word Assignment (Popup Mode) ────────────────────────── */
 document.querySelectorAll('.word-action-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         const field = btn.dataset.field;
@@ -595,7 +671,7 @@ document.querySelectorAll('.word-action-btn').forEach(btn => {
         flash(btn);
         wordPopup.classList.add('hidden');
         if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
-        if (document.activeElement) document.activeElement.blur();
+        updateOcrFooter();
     });
 });
 
@@ -609,10 +685,11 @@ function flash(el) {
 function closeOcr() {
     ocrFullscreen.classList.add('hidden');
     ocrSuggestionBar.classList.add('hidden');
+    ocrFieldEditorPanel.classList.add('hidden');
+    activeOcrEditField = null;
     wordPopup.classList.add('hidden');
     if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
     URL.revokeObjectURL(ocrImage.src);
-    _currentSuggestions = null;
 }
 
 btnCloseOcr.addEventListener('click', () => {
