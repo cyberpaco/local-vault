@@ -22,7 +22,15 @@ export function getEntries() {
 
 export function addEntry(entry) {
     if (!entry.id) {
-        entry.id = crypto.randomUUID();
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            entry.id = crypto.randomUUID();
+        } else {
+            // Fallback UUID v4 generator
+            entry.id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
     }
     if (!entry.date) {
         entry.date = new Date().toISOString();

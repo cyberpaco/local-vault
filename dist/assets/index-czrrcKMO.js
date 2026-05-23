@@ -936,11 +936,11 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 };
 //#endregion
 //#region node_modules/@capacitor/filesystem/dist/esm/index.js
-var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-DeeEg9An.js").then((m) => new m.FilesystemWeb()), []) });
+var Filesystem = registerPlugin("Filesystem", { web: () => __vitePreload(() => import("./web-BRPW7Uv6.js").then((m) => new m.FilesystemWeb()), []) });
 f();
 //#endregion
 //#region node_modules/@capacitor/preferences/dist/esm/index.js
-var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-CkchT4rj.js").then((m) => new m.PreferencesWeb()), []) });
+var Preferences = registerPlugin("Preferences", { web: () => __vitePreload(() => import("./web-CWzsNi8u.js").then((m) => new m.PreferencesWeb()), []) });
 //#endregion
 //#region js/usb-export.js
 var UsbExport = registerPlugin("UsbExport", { web: {
@@ -1084,7 +1084,11 @@ function getEntries() {
 	return entries;
 }
 function addEntry(entry) {
-	if (!entry.id) entry.id = crypto.randomUUID();
+	if (!entry.id) if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") entry.id = crypto.randomUUID();
+	else entry.id = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+		var r = Math.random() * 16 | 0;
+		return (c == "x" ? r : r & 3 | 8).toString(16);
+	});
 	if (!entry.date) entry.date = (/* @__PURE__ */ new Date()).toISOString();
 	entries.push(entry);
 }
@@ -1133,7 +1137,7 @@ function generateExportText() {
 }
 //#endregion
 //#region node_modules/@pantrist/capacitor-plugin-ml-kit-text-recognition/dist/esm/index.js
-var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-MH730Py8.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
+var CapacitorPluginMlKitTextRecognition = registerPlugin("CapacitorPluginMlKitTextRecognition", { web: () => __vitePreload(() => import("./web-h0CscrIi.js").then((m) => new m.CapacitorPluginMlKitTextRecognitionWeb()), []) });
 //#endregion
 //#region js/ocr.js
 var _imgNaturalW = 0;
@@ -2415,11 +2419,6 @@ var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var URL_RE = /^(https?:\/\/)?([\w-]+\.)+[\w-]{2,}(\/\S*)?$/i;
 var STRONG_PASS_RE = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[\d!@#$%^&*\-_+=]).{6,}$/;
 var PIN_RE = /^\d{4,10}$/;
-/**
-* Given the full array of OCR word objects ({text, x, y, w, h}),
-* simulates an AI prompt execution to check what the document is about and suggests:
-* { title, username, password, hashtags }
-*/
 function suggestFields(words) {
 	const texts = words.map((w) => w.text.trim()).filter((t) => t.length > 0);
 	const lowerFull = texts.join(" ").toLowerCase();
@@ -2428,96 +2427,245 @@ function suggestFields(words) {
 	let password = "";
 	const hashtagCandidates = /* @__PURE__ */ new Set();
 	let category = "other";
-	if (lowerFull.includes("wifi") || lowerFull.includes("wlan") || lowerFull.includes("fritz") || lowerFull.includes("ssid") || lowerFull.includes("wpa") || lowerFull.includes("router")) {
-		category = "router";
+	const healthKeywords = [
+		"insurance",
+		"health",
+		"krankenkasse",
+		"arzt",
+		"doctor",
+		"medical",
+		"prescription",
+		"aok",
+		"barmer",
+		"tk",
+		"techniker",
+		"hallesche",
+		"allianz",
+		"bupa",
+		"patient",
+		"dentist",
+		"krankenversicherung",
+		"versichert",
+		"hospital",
+		"care",
+		"clinic"
+	];
+	const wifiKeywords = [
+		"wifi",
+		"wlan",
+		"router",
+		"fritz",
+		"ssid",
+		"wpa",
+		"wpa2",
+		"wpa3",
+		"security key",
+		"network name",
+		"speedport",
+		"passphrase",
+		"schlüssel"
+	];
+	const financeKeywords = [
+		"bank",
+		"credit",
+		"card",
+		"iban",
+		"swift",
+		"bic",
+		"visa",
+		"mastercard",
+		"sparkasse",
+		"deutsche bank",
+		"commerzbank",
+		"n26",
+		"revolut",
+		"payment",
+		"account",
+		"geld",
+		"billing",
+		"invoice",
+		"konto",
+		"depot"
+	];
+	const techKeywords = [
+		"google",
+		"gmail",
+		"amazon",
+		"github",
+		"microsoft",
+		"apple",
+		"icloud",
+		"netflix",
+		"spotify",
+		"instagram",
+		"facebook",
+		"login",
+		"account",
+		"steam",
+		"playstation",
+		"xbox",
+		"discord"
+	];
+	if (healthKeywords.some((kw) => lowerFull.includes(kw))) {
+		category = "health";
+		hashtagCandidates.add("health");
+		hashtagCandidates.add("insurance");
+		hashtagCandidates.add("medical");
+		hashtagCandidates.add("personal");
+		hashtagCandidates.add("important");
+	} else if (wifiKeywords.some((kw) => lowerFull.includes(kw))) {
+		category = "wifi";
 		hashtagCandidates.add("wifi");
 		hashtagCandidates.add("router");
 		hashtagCandidates.add("network");
-	} else if (lowerFull.includes("bank") || lowerFull.includes("iban") || lowerFull.includes("credit") || lowerFull.includes("visa") || lowerFull.includes("card") || lowerFull.includes("finance")) {
+		hashtagCandidates.add("wlan");
+		hashtagCandidates.add("internet");
+		hashtagCandidates.add("credentials");
+	} else if (financeKeywords.some((kw) => lowerFull.includes(kw))) {
 		category = "finance";
 		hashtagCandidates.add("finance");
 		hashtagCandidates.add("banking");
+		hashtagCandidates.add("bank");
+		hashtagCandidates.add("credit-card");
+		hashtagCandidates.add("payment");
 		hashtagCandidates.add("secure");
-	} else if (lowerFull.includes("google") || lowerFull.includes("gmail") || lowerFull.includes("microsoft") || lowerFull.includes("apple") || lowerFull.includes("icloud")) {
+	} else if (techKeywords.some((kw) => lowerFull.includes(kw))) {
 		category = "tech";
-		hashtagCandidates.add("technology");
+		hashtagCandidates.add("tech");
+		hashtagCandidates.add("login");
+		hashtagCandidates.add("account");
 		hashtagCandidates.add("auth");
-	} else if (lowerFull.includes("amazon") || lowerFull.includes("netflix") || lowerFull.includes("spotify") || lowerFull.includes("steam") || lowerFull.includes("playstation") || lowerFull.includes("xbox")) {
-		category = "entertainment";
-		hashtagCandidates.add("entertainment");
-		hashtagCandidates.add("accounts");
+		hashtagCandidates.add("credentials");
 	}
-	for (let i = 0; i < texts.length; i++) {
-		const wordLower = texts[i].toLowerCase();
-		if (!password) {
-			if (wordLower.includes("password") || wordLower.includes("pw") || wordLower.includes("wpa") || wordLower.includes("key") || wordLower.includes("kennwort") || wordLower.includes("passphrase") || wordLower.includes("code")) for (let j = 1; j <= 3; j++) {
-				const nextWord = texts[i + j];
-				if (nextWord && nextWord.length >= 4 && !nextWord.includes(":") && !nextWord.includes("=")) {
-					if (STRONG_PASS_RE.test(nextWord) || PIN_RE.test(nextWord) || nextWord.length >= 8) {
-						password = nextWord;
-						break;
-					}
-				}
-			}
+	if (category === "health") {
+		const matched = [
+			"aok",
+			"barmer",
+			"techniker krankenkasse",
+			"tk",
+			"hallesche",
+			"allianz",
+			"bupa",
+			"dak",
+			"ikm",
+			"huk-coburg",
+			"signal iduna"
+		].find((name) => lowerFull.includes(name));
+		if (matched) title = matched.toUpperCase() + " Health Insurance";
+		else title = "Health Insurance";
+	} else if (category === "wifi") {
+		const matched = [
+			"fritz!box",
+			"fritzbox",
+			"speedport",
+			"tp-link",
+			"netgear",
+			"asus",
+			"linksys"
+		].find((name) => lowerFull.includes(name));
+		if (matched) title = matched.toUpperCase() + " WiFi";
+		else title = "Home WiFi";
+	} else if (category === "finance") {
+		const matched = [
+			"sparkasse",
+			"deutsche bank",
+			"commerzbank",
+			"n26",
+			"revolut",
+			"paypal",
+			"barclays",
+			"chase",
+			"hsbc",
+			"visa",
+			"mastercard"
+		].find((name) => lowerFull.includes(name));
+		if (matched) title = matched.charAt(0).toUpperCase() + matched.slice(1) + " Bank";
+		else title = "Bank Account";
+	} else if (category === "tech") {
+		const matched = [
+			"google",
+			"amazon",
+			"github",
+			"microsoft",
+			"apple",
+			"icloud",
+			"netflix",
+			"spotify",
+			"instagram",
+			"facebook",
+			"steam",
+			"playstation",
+			"xbox",
+			"discord"
+		].find((name) => lowerFull.includes(name));
+		if (matched) title = matched.charAt(0).toUpperCase() + matched.slice(1);
+		else title = "Online Account";
+	}
+	if (!title) for (const t of texts) {
+		const lower = t.toLowerCase();
+		if (URL_RE.test(t) || COMMON_TLDS.some((tld) => lower.endsWith("." + tld))) {
+			title = t.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+			break;
 		}
-		if (!username) {
-			if (wordLower.includes("user") || wordLower.includes("login") || wordLower.includes("email") || wordLower.includes("e-mail") || wordLower.includes("username") || wordLower.includes("mitglied") || wordLower.includes("kontonummer")) for (let j = 1; j <= 3; j++) {
-				const nextWord = texts[i + j];
-				if (nextWord && (EMAIL_RE.test(nextWord) || nextWord.length >= 4)) {
-					if (!nextWord.includes(":") && !nextWord.includes("=")) {
+	}
+	if (!title && texts.length > 0) {
+		const candidate = texts.find((t) => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
+		title = candidate ? candidate : "Document Import";
+	}
+	if (category === "wifi") {
+		for (let i = 0; i < texts.length; i++) {
+			const wLower = texts[i].toLowerCase();
+			if (wLower.includes("ssid") || wLower.includes("network name") || wLower.includes("name:")) {
+				for (let j = 1; j <= 3; j++) {
+					const nextWord = texts[i + j];
+					if (nextWord && !nextWord.includes(":") && !nextWord.includes("=")) {
 						username = nextWord;
 						break;
 					}
 				}
+				if (username) break;
+			}
+		}
+		for (let i = 0; i < texts.length; i++) {
+			const wLower = texts[i].toLowerCase();
+			if (wLower.includes("wpa") || wLower.includes("key") || wLower.includes("schlüssel") || wLower.includes("password") || wLower.includes("passphrase") || wLower.includes("code")) {
+				for (let j = 1; j <= 3; j++) {
+					const nextWord = texts[i + j];
+					if (nextWord && nextWord.length >= 6) {
+						password = nextWord;
+						break;
+					}
+				}
+				if (password) break;
 			}
 		}
 	}
-	for (const t of texts) {
-		const lower = t.toLowerCase();
-		if (!title && (URL_RE.test(t) || COMMON_TLDS.some((tld) => lower.endsWith("." + tld)))) {
-			title = t.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
-			continue;
-		}
-		if (!username && EMAIL_RE.test(t)) {
-			username = t;
-			continue;
-		}
-		if (!password && (STRONG_PASS_RE.test(t) || PIN_RE.test(t))) {
-			password = t;
-			continue;
+	if (category === "health") for (let i = 0; i < texts.length; i++) {
+		const wLower = texts[i].toLowerCase();
+		if (wLower.includes("number") || wLower.includes("id") || wLower.includes("nr") || wLower.includes("policy") || wLower.includes("versicherten")) {
+			for (let j = 1; j <= 3; j++) {
+				const nextWord = texts[i + j];
+				if (nextWord && /^\d+$/.test(nextWord) && nextWord.length >= 6) {
+					username = nextWord;
+					break;
+				}
+			}
+			if (username) break;
 		}
 	}
-	if (!title) {
-		const matchedBrand = [
-			"google",
-			"amazon",
-			"netflix",
-			"spotify",
-			"github",
-			"facebook",
-			"instagram",
-			"twitter",
-			"linkedin",
-			"microsoft",
-			"apple",
-			"adobe",
-			"paypal",
-			"ebay",
-			"steam",
-			"fritz",
-			"telekom",
-			"vodafone"
-		].find((b) => lowerFull.includes(b));
-		if (matchedBrand) title = matchedBrand.charAt(0).toUpperCase() + matchedBrand.slice(1);
-		else {
-			const candidate = texts.find((t) => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
-			if (candidate) title = candidate;
-			else title = "Document Import";
+	if (!username) {
+		for (const t of texts) if (EMAIL_RE.test(t)) {
+			username = t;
+			break;
 		}
 	}
 	if (!password) {
-		const candidates = texts.filter((t) => t !== title && t !== username && t.length >= 6 && /[^a-zA-Z]/.test(t));
-		if (candidates.length) password = candidates.sort((a, b) => b.length - a.length)[0];
+		for (const t of texts) if (t !== title && t !== username) {
+			if (STRONG_PASS_RE.test(t) || PIN_RE.test(t)) {
+				password = t;
+				break;
+			}
+		}
 	}
 	const stopWords = new Set([
 		"the",
@@ -2539,15 +2687,10 @@ function suggestFields(words) {
 		"your",
 		"this",
 		"that",
-		"with"
+		"with",
+		"me",
+		"my"
 	]);
-	if (category === "router") {
-		hashtagCandidates.add("wlan");
-		hashtagCandidates.add("credentials");
-	} else if (category === "finance") {
-		hashtagCandidates.add("account");
-		hashtagCandidates.add("card");
-	}
 	for (const t of texts) {
 		if (t === title || t === username || t === password) continue;
 		if (t.length < 3 || t.length > 15) continue;
@@ -2556,18 +2699,70 @@ function suggestFields(words) {
 		hashtagCandidates.add(t.toLowerCase());
 		if (hashtagCandidates.size >= 10) break;
 	}
-	for (const tag of [
-		"import",
-		"vault",
-		"credentials",
-		"personal",
-		"private",
-		"login",
-		"saved",
-		"passwords",
-		"autofill",
-		"security"
-	]) {
+	const categoryFallbacks = {
+		health: [
+			"health",
+			"insurance",
+			"medical",
+			"doc",
+			"personal",
+			"family",
+			"card",
+			"id",
+			"private",
+			"records"
+		],
+		wifi: [
+			"wifi",
+			"network",
+			"router",
+			"wlan",
+			"internet",
+			"connection",
+			"setup",
+			"access",
+			"home",
+			"credentials"
+		],
+		finance: [
+			"finance",
+			"banking",
+			"bank",
+			"credit",
+			"payment",
+			"card",
+			"secure",
+			"account",
+			"statement",
+			"billing"
+		],
+		tech: [
+			"tech",
+			"account",
+			"login",
+			"security",
+			"auth",
+			"credentials",
+			"online",
+			"profile",
+			"saved",
+			"passwords"
+		],
+		other: [
+			"import",
+			"vault",
+			"credentials",
+			"personal",
+			"private",
+			"document",
+			"scan",
+			"ocr",
+			"security",
+			"file"
+		]
+	};
+	const fallbackList = categoryFallbacks[category] || categoryFallbacks["other"];
+	for (const tag of fallbackList) {
 		if (hashtagCandidates.size >= 10) break;
 		hashtagCandidates.add(tag);
 	}
@@ -2603,16 +2798,16 @@ async function compressImage(fileOrBlob) {
 	const ratio = Math.min(MAX_DIM / w, MAX_DIM / h, 1);
 	w = Math.round(w * ratio);
 	h = Math.round(h * ratio);
-	const canvas = new OffscreenCanvas(w, h);
+	const canvas = document.createElement("canvas");
+	canvas.width = w;
+	canvas.height = h;
 	canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
 	bitmap.close();
+	const getCanvasBlob = (q) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", q));
 	let quality = .85;
 	let blob;
 	for (let attempt = 0; attempt < 6; attempt++) {
-		blob = await canvas.convertToBlob({
-			type: "image/jpeg",
-			quality
-		});
+		blob = await getCanvasBlob(quality);
 		if (blob.size <= MAX_BYTES) break;
 		quality *= .75;
 	}
@@ -2735,7 +2930,6 @@ var btnDeleteEntry = $("btn-delete-entry");
 var ocrFileInput = $("ocr-file-input");
 var ocrFullscreen = $("ocr-fullscreen");
 var ocrProcessingOvl = $("ocr-processing-overlay");
-var ocrStatusMessage = $("ocr-status-message");
 var ocrImage = $("ocr-image");
 var ocrWordsContainer = $("ocr-words-container");
 var btnCloseOcr = $("btn-close-ocr");
@@ -2993,14 +3187,13 @@ btnSaveEntry.addEventListener("click", async () => {
 		tags,
 		customFields
 	};
-	if (data.id) updateEntry(data);
-	else addEntry(data);
-	if (_pendingImageFile) {
-		const savedId = data.id || getEntries().find((e) => e.title === data.title)?.id;
-		if (savedId) await saveEntryImage(savedId, _pendingImageFile, currentPassword);
-		_pendingImageFile = null;
-	}
 	try {
+		if (data.id) updateEntry(data);
+		else addEntry(data);
+		if (_pendingImageFile) {
+			if (data.id) await saveEntryImage(data.id, _pendingImageFile, currentPassword);
+			_pendingImageFile = null;
+		}
 		await writeVaultFile(await encryptData(getEntries(), currentPassword));
 		renderDashboard();
 		closeEditor();
@@ -3062,8 +3255,7 @@ btnOcrCamera.addEventListener("click", async () => {
 			resultType: CameraResultType.Uri,
 			source: CameraSource.Camera
 		});
-		const blob = await (await fetch(image.webPath)).blob();
-		await startOcrFlow(new File([blob], "camera.jpg", { type: "image/jpeg" }));
+		await startOcrFlow(await (await fetch(image.webPath)).blob());
 	} catch (e) {
 		console.error("Native Camera error:", e);
 	}
@@ -3086,6 +3278,7 @@ async function startOcrFlow(file) {
 	ocrWordsContainer.innerHTML = "";
 	wordPopup.classList.add("hidden");
 	ocrSuggestionBar.classList.add("hidden");
+	ocrFieldEditorPanel.classList.remove("active");
 	ocrFieldEditorPanel.classList.add("hidden");
 	activeOcrEditField = null;
 	if (window._pz) {
@@ -3093,9 +3286,7 @@ async function startOcrFlow(file) {
 		window._pz = null;
 	}
 	try {
-		ocrStatusMessage.textContent = "Running Google ML Kit Text Recognition...";
 		const words = await recognizeImage(file);
-		ocrStatusMessage.textContent = "Executing AI Prompt: Checking what the document is about to suggest credentials...";
 		await new Promise((resolve) => setTimeout(resolve, 800));
 		const imgUrl = URL.createObjectURL(file);
 		await new Promise((resolve) => {
@@ -3148,6 +3339,8 @@ ocrSuggestionBar.querySelectorAll(".suggestion-item").forEach((item) => {
 function openOcrFieldEditor(field) {
 	activeOcrEditField = field;
 	ocrFieldEditorPanel.classList.remove("hidden");
+	ocrFieldEditorPanel.offsetHeight;
+	ocrFieldEditorPanel.classList.add("active");
 	ocrEditorFieldName.textContent = `Editing ${field === "tag" ? "Tags" : field.charAt(0).toUpperCase() + field.slice(1)}`;
 	let val = "";
 	if (field === "title") val = entryTitleEl.value;
@@ -3166,7 +3359,10 @@ ocrEditorInput.addEventListener("input", () => {
 	updateOcrFooter();
 });
 btnCloseOcrEditor.addEventListener("click", () => {
-	ocrFieldEditorPanel.classList.add("hidden");
+	ocrFieldEditorPanel.classList.remove("active");
+	setTimeout(() => {
+		if (!activeOcrEditField) ocrFieldEditorPanel.classList.add("hidden");
+	}, 250);
 	activeOcrEditField = null;
 });
 btnOcrDiscard.addEventListener("click", () => {
@@ -3183,21 +3379,16 @@ btnOcrKeep.addEventListener("click", () => {
 });
 function renderWordHighlights(words) {
 	ocrWordsContainer.innerHTML = "";
-	const imgRect = ocrImage.getBoundingClientRect();
-	const layerRect = ocrImage.parentElement.getBoundingClientRect();
 	const { w: natW, h: natH } = getImageDimensions();
-	const scaleX = imgRect.width / natW;
-	const scaleY = imgRect.height / natH;
-	const offX = imgRect.left - layerRect.left;
-	const offY = imgRect.top - layerRect.top;
+	if (!natW || !natH) return;
 	words.forEach((word) => {
 		const el = document.createElement("div");
 		el.className = "ocr-word-hit";
 		el.textContent = "";
-		el.style.left = `${offX + word.x * scaleX}px`;
-		el.style.top = `${offY + word.y * scaleY}px`;
-		el.style.width = `${word.w * scaleX}px`;
-		el.style.height = `${word.h * scaleY}px`;
+		el.style.left = `${word.x / natW * 100}%`;
+		el.style.top = `${word.y / natH * 100}%`;
+		el.style.width = `${word.w / natW * 100}%`;
+		el.style.height = `${word.h / natH * 100}%`;
 		el.dataset.word = word.text;
 		el.dataset.ox = word.x;
 		el.dataset.oy = word.y;
@@ -3285,6 +3476,7 @@ function flash(el) {
 function closeOcr() {
 	ocrFullscreen.classList.add("hidden");
 	ocrSuggestionBar.classList.add("hidden");
+	ocrFieldEditorPanel.classList.remove("active");
 	ocrFieldEditorPanel.classList.add("hidden");
 	activeOcrEditField = null;
 	wordPopup.classList.add("hidden");
@@ -3298,17 +3490,6 @@ btnCloseOcr.addEventListener("click", () => {
 	_pendingImageFile = null;
 	_currentOcrFile = null;
 	closeOcr();
-});
-window.addEventListener("resize", () => {
-	const hits = [...ocrWordsContainer.querySelectorAll(".ocr-word-hit")];
-	if (!hits.length) return;
-	renderWordHighlights(hits.map((el) => ({
-		text: el.dataset.word,
-		x: parseFloat(el.dataset.ox),
-		y: parseFloat(el.dataset.oy),
-		w: parseFloat(el.dataset.ow),
-		h: parseFloat(el.dataset.oh)
-	})));
 });
 //#endregion
 export { WebPlugin as n, buildRequestInit as r, Encoding as t };

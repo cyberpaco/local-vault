@@ -10,8 +10,8 @@
     <meta name="description" content="Your secure, private, local-first password vault.">
     <!-- zxcvbn — Dropbox password strength estimator -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
-  <script type="module" crossorigin src="/assets/index-D3GqhmQO.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-3nsRriCn.css">
+  <script type="module" crossorigin src="/assets/index-czrrcKMO.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-COVftAW8.css">
 </head>
 <body>
     <div id="app">
@@ -191,15 +191,13 @@
 
             <div id="ocr-processing-overlay" class="ocr-processing-overlay hidden">
                 <div class="ocr-spinner"></div>
-                <span id="ocr-status-message">Recognizing text…</span>
-                <div id="ocr-ai-prompt-info" class="ocr-ai-prompt-info">
-                    <strong>AI Prompt:</strong> "Check what the document is about and for a password save suggest a title, a username, a password and up to 10 tags."
-                </div>
             </div>
 
             <div id="ocr-word-layer" class="ocr-word-layer">
-                <img id="ocr-image" src="" alt="" class="ocr-img">
-                <div id="ocr-words-container" class="ocr-words-container"></div>
+                <div id="ocr-image-wrapper" class="ocr-image-wrapper">
+                    <img id="ocr-image" src="" alt="" class="ocr-img">
+                    <div id="ocr-words-container" class="ocr-words-container"></div>
+                </div>
             </div>
 
             <!-- Interactive Editor Panel for Footer Fields (above footer bar) -->

@@ -31,16 +31,20 @@ async function compressImage(fileOrBlob) {
     w = Math.round(w * ratio);
     h = Math.round(h * ratio);
 
-    const canvas = new OffscreenCanvas(w, h);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(bitmap, 0, 0, w, h);
     bitmap.close();
+
+    const getCanvasBlob = (q) => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', q));
 
     // Binary search for the right quality level
     let quality = 0.85;
     let blob;
     for (let attempt = 0; attempt < 6; attempt++) {
-        blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+        blob = await getCanvasBlob(quality);
         if (blob.size <= MAX_BYTES) break;
         quality *= 0.75;
     }

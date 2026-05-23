@@ -62,7 +62,6 @@ const btnDeleteEntry     = $('btn-delete-entry');
 const ocrFileInput       = $('ocr-file-input');
 const ocrFullscreen      = $('ocr-fullscreen');
 const ocrProcessingOvl   = $('ocr-processing-overlay');
-const ocrStatusMessage   = $('ocr-status-message');
 const ocrImage           = $('ocr-image');
 const ocrWordsContainer  = $('ocr-words-container');
 const btnCloseOcr        = $('btn-close-ocr');
@@ -344,19 +343,19 @@ btnSaveEntry.addEventListener('click', async () => {
         customFields
     };
 
-    if (data.id) updateEntry(data);
-    else         addEntry(data);
-
-    // Save image if one was kept from OCR
-    if (_pendingImageFile) {
-        const savedId = data.id || getEntries().find(e => e.title === data.title)?.id;
-        if (savedId) {
-            await saveEntryImage(savedId, _pendingImageFile, currentPassword);
-        }
-        _pendingImageFile = null;
-    }
-
     try {
+        if (data.id) updateEntry(data);
+        else         addEntry(data);
+
+        // Save image if one was kept from OCR
+        if (_pendingImageFile) {
+            // Find savedId: data.id is guaranteed to be set now by addEntry
+            if (data.id) {
+                await saveEntryImage(data.id, _pendingImageFile, currentPassword);
+            }
+            _pendingImageFile = null;
+        }
+
         const enc = await encryptData(getEntries(), currentPassword);
         await writeVaultFile(enc);
         renderDashboard();
@@ -431,8 +430,7 @@ btnOcrCamera.addEventListener('click', async () => {
         });
         const response = await fetch(image.webPath);
         const blob = await response.blob();
-        const file = new File([blob], "camera.jpg", { type: "image/jpeg" });
-        await startOcrFlow(file);
+        await startOcrFlow(blob);
     } catch (e) {
         console.error("Native Camera error:", e);
     }
@@ -459,17 +457,16 @@ async function startOcrFlow(file) {
     ocrWordsContainer.innerHTML = '';
     wordPopup.classList.add('hidden');
     ocrSuggestionBar.classList.add('hidden');
+    ocrFieldEditorPanel.classList.remove('active');
     ocrFieldEditorPanel.classList.add('hidden');
     activeOcrEditField = null;
 
     if (window._pz) { window._pz.destroy(); window._pz = null; }
 
     try {
-        ocrStatusMessage.textContent = "Running Google ML Kit Text Recognition...";
         const words = await recognizeImage(file);
 
-        // Simulated AI Prompt step
-        ocrStatusMessage.textContent = "Executing AI Prompt: Checking what the document is about to suggest credentials...";
+        // Pause slightly to give a clean premium AI processing transition feel
         await new Promise(resolve => setTimeout(resolve, 800));
 
         const imgUrl = URL.createObjectURL(file);
@@ -514,7 +511,6 @@ function updateOcrFooter() {
 function setMarquee(el, text) {
     el.classList.remove('scrolling');
     el.textContent = text;
-    // Duplicate text for seamless loop if it overflows
     const parent = el.parentElement;
     if (el.scrollWidth > parent.offsetWidth + 8) {
         el.textContent = text + '\u2003\u2003' + text;
@@ -533,6 +529,9 @@ ocrSuggestionBar.querySelectorAll('.suggestion-item').forEach(item => {
 function openOcrFieldEditor(field) {
     activeOcrEditField = field;
     ocrFieldEditorPanel.classList.remove('hidden');
+    // Force DOM reflow
+    ocrFieldEditorPanel.offsetHeight;
+    ocrFieldEditorPanel.classList.add('active');
     ocrEditorFieldName.textContent = `Editing ${field === 'tag' ? 'Tags' : field.charAt(0).toUpperCase() + field.slice(1)}`;
     
     let val = '';
@@ -555,7 +554,12 @@ ocrEditorInput.addEventListener('input', () => {
 });
 
 btnCloseOcrEditor.addEventListener('click', () => {
-    ocrFieldEditorPanel.classList.add('hidden');
+    ocrFieldEditorPanel.classList.remove('active');
+    setTimeout(() => {
+        if (!activeOcrEditField) {
+            ocrFieldEditorPanel.classList.add('hidden');
+        }
+    }, 250);
     activeOcrEditField = null;
 });
 
@@ -580,22 +584,17 @@ btnOcrKeep.addEventListener('click', () => {
 /* ── OCR – Word Highlights ────────────────────────── */
 function renderWordHighlights(words) {
     ocrWordsContainer.innerHTML = '';
-    const imgRect   = ocrImage.getBoundingClientRect();
-    const layerRect = ocrImage.parentElement.getBoundingClientRect();
     const { w: natW, h: natH } = getImageDimensions();
-    const scaleX = imgRect.width  / natW;
-    const scaleY = imgRect.height / natH;
-    const offX = imgRect.left - layerRect.left;
-    const offY = imgRect.top  - layerRect.top;
+    if (!natW || !natH) return;
 
     words.forEach(word => {
         const el = document.createElement('div');
         el.className   = 'ocr-word-hit';
         el.textContent = '';
-        el.style.left   = `${offX + word.x * scaleX}px`;
-        el.style.top    = `${offY + word.y * scaleY}px`;
-        el.style.width  = `${word.w * scaleX}px`;
-        el.style.height = `${word.h * scaleY}px`;
+        el.style.left   = `${(word.x / natW) * 100}%`;
+        el.style.top    = `${(word.y / natH) * 100}%`;
+        el.style.width  = `${(word.w / natW) * 100}%`;
+        el.style.height = `${(word.h / natH) * 100}%`;
         el.dataset.word = word.text;
         el.dataset.ox = word.x;
         el.dataset.oy = word.y;
@@ -685,6 +684,7 @@ function flash(el) {
 function closeOcr() {
     ocrFullscreen.classList.add('hidden');
     ocrSuggestionBar.classList.add('hidden');
+    ocrFieldEditorPanel.classList.remove('active');
     ocrFieldEditorPanel.classList.add('hidden');
     activeOcrEditField = null;
     wordPopup.classList.add('hidden');
@@ -696,16 +696,4 @@ btnCloseOcr.addEventListener('click', () => {
     _pendingImageFile = null;
     _currentOcrFile = null;
     closeOcr();
-});
-
-// Re-render highlights on resize
-window.addEventListener('resize', () => {
-    const hits = [...ocrWordsContainer.querySelectorAll('.ocr-word-hit')];
-    if (!hits.length) return;
-    const words = hits.map(el => ({
-        text: el.dataset.word,
-        x: parseFloat(el.dataset.ox), y: parseFloat(el.dataset.oy),
-        w: parseFloat(el.dataset.ow), h: parseFloat(el.dataset.oh),
-    }));
-    renderWordHighlights(words);
 });
