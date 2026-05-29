@@ -10,8 +10,8 @@
     <meta name="description" content="Your secure, private, local-first password vault.">
     <!-- zxcvbn — Dropbox password strength estimator -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
-  <script type="module" crossorigin src="/assets/index-czrrcKMO.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-COVftAW8.css">
+  <script type="module" crossorigin src="/assets/index-CfvWzb37.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-DeFZPBgS.css">
 </head>
 <body>
     <div id="app">
@@ -177,17 +177,10 @@
 
         <!-- ═══ OCR FULLSCREEN VIEW ═══ -->
         <div id="ocr-fullscreen" class="ocr-fullscreen hidden">
-            <div class="ocr-fs-header">
-                <button id="btn-close-ocr" class="icon-btn icon-btn-light">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-                <span class="ocr-fs-title">Tap a word to assign it</span>
-                <!-- Two done buttons -->
-                <div class="ocr-done-group">
-                    <button id="btn-ocr-discard" class="btn btn-ghost btn-sm">Done & Discard</button>
-                    <button id="btn-ocr-keep" class="btn btn-primary btn-sm">Done & Keep Photo</button>
-                </div>
-            </div>
+            <!-- Sleek Floating Close Button -->
+            <button id="btn-close-ocr" class="ocr-floating-close">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
 
             <div id="ocr-processing-overlay" class="ocr-processing-overlay hidden">
                 <div class="ocr-spinner"></div>
@@ -211,6 +204,13 @@
                 <div class="ocr-editor-body">
                     <input type="text" id="ocr-editor-input" class="ocr-editor-input" placeholder="Type or tap words on document to add…">
                 </div>
+            </div>
+
+            <!-- Floating Action Pill (Done & Keep / Done & Discard) -->
+            <div class="ocr-floating-action-pill">
+                <button id="btn-ocr-discard" class="pill-btn pill-btn-ghost">Discard</button>
+                <div class="pill-divider"></div>
+                <button id="btn-ocr-keep" class="pill-btn pill-btn-primary">Keep Photo</button>
             </div>
 
             <!-- Suggestion/Assigned marquee bar (shown below image after OCR) -->

@@ -1,109 +1,202 @@
-// images.js — Encrypted image storage for vault entries
-// Images are stored as AES-GCM encrypted JPEG blobs in the app's private storage.
-// Filename = entryId + '.vault.img'
-// Max size per image: 3MB (images are compressed before storing).
+// images.js — Image and PDF storage for vault entries in Documents directory
+// Scanned images are converted to PDF format before saving, and stored as entryId.pdf
+// A copy is kept as entryId.jpg for app rendering purposes.
 
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
-import { encryptData, decryptData } from './crypto.js';
+import { ensureStoragePermissions } from './fs.js';
+import { jsPDF } from 'jspdf';
 
 const IMAGE_DIR = 'vault_images';
 
-/** Ensure the images directory exists */
+/** Ensure the images directory exists in Directory.Documents */
 async function ensureDir() {
     try {
-        await Filesystem.mkdir({ path: IMAGE_DIR, directory: Directory.Data, recursive: true });
+        await Filesystem.mkdir({ path: IMAGE_DIR, directory: Directory.Documents, recursive: true });
     } catch (e) { /* already exists */ }
 }
 
-/**
- * Compresses an image File/Blob to JPEG, targeting ≤3MB.
- * Returns a base64 JPEG string.
- */
-async function compressImage(fileOrBlob) {
-    const MAX_BYTES = 3 * 1024 * 1024; // 3MB
-    const MAX_DIM = 2000;
-
-    const bitmap = await createImageBitmap(fileOrBlob);
-    let { width: w, height: h } = bitmap;
-
-    // Scale down if too large
-    const ratio = Math.min(MAX_DIM / w, MAX_DIM / h, 1);
-    w = Math.round(w * ratio);
-    h = Math.round(h * ratio);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close();
-
-    const getCanvasBlob = (q) => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', q));
-
-    // Binary search for the right quality level
-    let quality = 0.85;
-    let blob;
-    for (let attempt = 0; attempt < 6; attempt++) {
-        blob = await getCanvasBlob(quality);
-        if (blob.size <= MAX_BYTES) break;
-        quality *= 0.75;
-    }
-
+/** Helper to convert a File/Blob directly to Base64 without compression or stack usage */
+async function getRawBase64(fileOrBlob) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result.split(',')[1]); // raw base64
+        reader.onloadend = () => {
+            if (reader.error) return reject(reader.error);
+            resolve(reader.result.split(',')[1]); // raw base64
+        };
         reader.onerror = reject;
-        reader.readAsDataURL(blob);
+        reader.readAsDataURL(fileOrBlob);
     });
 }
 
+/** Helper to convert an image File/Blob into a PDF Base64 string */
+async function convertImageToPdfBase64(fileOrBlob) {
+    const base64DataUri = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            if (reader.error) return reject(reader.error);
+            resolve(reader.result);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(fileOrBlob);
+    });
+
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = base64DataUri;
+    });
+
+    const w = img.width;
+    const h = img.height;
+
+    // Create PDF page with matching dimensions (in pixels)
+    const doc = new jsPDF({
+        orientation: w > h ? 'l' : 'p',
+        unit: 'px',
+        format: [w, h]
+    });
+
+    doc.addImage(base64DataUri, 'JPEG', 0, 0, w, h);
+
+    const pdfDataUri = doc.output('datauristring');
+    return pdfDataUri.split(',')[1];
+}
+
+/** Helper to read a large file in chunks natively, falling back to full read on web. */
+async function readLargeFileHelper(filePath) {
+    try {
+        const chunks = [];
+        await new Promise((resolve, reject) => {
+            Filesystem.readFileInChunks({
+                path: filePath,
+                directory: Directory.Documents,
+                encoding: Encoding.UTF8,
+                chunkSize: 64 * 1024
+            }, (result, err) => {
+                if (err) {
+                    reject(err);
+                    return;
+                }
+                if (result && result.data) {
+                    chunks.push(result.data);
+                } else {
+                    resolve();
+                }
+            }).catch(reject);
+        });
+        return chunks.join('');
+    } catch {
+        // Fallback for Web or unsupported platforms
+        const result = await Filesystem.readFile({
+            path: filePath,
+            directory: Directory.Documents,
+            encoding: Encoding.UTF8
+        });
+        return result.data;
+    }
+}
+
 /**
- * Saves an image for a given entry ID, encrypted.
+ * Saves a scanned image, converting it to PDF, and keeps a JPG for app display.
  * @param {string} entryId
  * @param {File|Blob} imageFile
  * @returns {Promise<void>}
  */
 export async function saveEntryImage(entryId, imageFile, masterPassword) {
+    await ensureStoragePermissions();
     await ensureDir();
-    const base64Jpeg = await compressImage(imageFile);
-    // Encrypt the base64 string
-    const encrypted = await encryptData(base64Jpeg, masterPassword);
+
+    // 1. Convert image to PDF and save PDF file
+    const pdfBase64 = await convertImageToPdfBase64(imageFile);
+    const pdfFilePath = `${IMAGE_DIR}/${entryId}.pdf`;
+    
+    // Write PDF file in chunks
+    const CHUNK_SIZE = 64 * 1024;
+    const pdfFirstChunk = pdfBase64.substring(0, CHUNK_SIZE);
     await Filesystem.writeFile({
-        path: `${IMAGE_DIR}/${entryId}.vault.img`,
-        data: encrypted,
-        directory: Directory.Data,
+        path: pdfFilePath,
+        data: pdfFirstChunk,
+        directory: Directory.Documents,
         encoding: Encoding.UTF8
     });
-}
-
-/**
- * Loads and decrypts an entry's image.
- * @returns {Promise<string|null>} A data URL ("data:image/jpeg;base64,...") or null if not found.
- */
-export async function loadEntryImage(entryId, masterPassword) {
-    try {
-        const result = await Filesystem.readFile({
-            path: `${IMAGE_DIR}/${entryId}.vault.img`,
-            directory: Directory.Data,
+    for (let offset = CHUNK_SIZE; offset < pdfBase64.length; offset += CHUNK_SIZE) {
+        const chunk = pdfBase64.substring(offset, offset + CHUNK_SIZE);
+        await Filesystem.appendFile({
+            path: pdfFilePath,
+            data: chunk,
+            directory: Directory.Documents,
             encoding: Encoding.UTF8
         });
-        const base64Jpeg = await decryptData(result.data, masterPassword);
-        return `data:image/jpeg;base64,${base64Jpeg}`;
-    } catch {
-        return null;
+    }
+
+    // 2. Save raw JPEG copy for app UI rendering
+    const base64Jpeg = await getRawBase64(imageFile);
+    const jpgFilePath = `${IMAGE_DIR}/${entryId}.jpg`;
+
+    // Write JPG file in chunks
+    const jpgFirstChunk = base64Jpeg.substring(0, CHUNK_SIZE);
+    await Filesystem.writeFile({
+        path: jpgFilePath,
+        data: jpgFirstChunk,
+        directory: Directory.Documents,
+        encoding: Encoding.UTF8
+    });
+    for (let offset = CHUNK_SIZE; offset < base64Jpeg.length; offset += CHUNK_SIZE) {
+        const chunk = base64Jpeg.substring(offset, offset + CHUNK_SIZE);
+        await Filesystem.appendFile({
+            path: jpgFilePath,
+            data: chunk,
+            directory: Directory.Documents,
+            encoding: Encoding.UTF8
+        });
     }
 }
 
 /**
- * Deletes an entry's image.
+ * Loads an entry's image.
+ * @returns {Promise<string|null>} A data URL ("data:image/jpeg;base64,...") or null if not found.
+ */
+export async function loadEntryImage(entryId, masterPassword) {
+    await ensureStoragePermissions();
+    try {
+        // Try loading the JPG version for UI representation
+        const base64Jpeg = await readLargeFileHelper(`${IMAGE_DIR}/${entryId}.jpg`);
+        return `data:image/jpeg;base64,${base64Jpeg}`;
+    } catch {
+        try {
+            // Backward compatibility
+            const base64Jpeg = await readLargeFileHelper(`${IMAGE_DIR}/${entryId}.vault.img`);
+            return `data:image/jpeg;base64,${base64Jpeg}`;
+        } catch {
+            return null;
+        }
+    }
+}
+
+/**
+ * Deletes an entry's stored images/PDF.
  */
 export async function deleteEntryImage(entryId) {
+    await ensureStoragePermissions();
+    try {
+        await Filesystem.deleteFile({
+            path: `${IMAGE_DIR}/${entryId}.pdf`,
+            directory: Directory.Documents
+        });
+    } catch { }
+    try {
+        await Filesystem.deleteFile({
+            path: `${IMAGE_DIR}/${entryId}.jpg`,
+            directory: Directory.Documents
+        });
+    } catch { }
     try {
         await Filesystem.deleteFile({
             path: `${IMAGE_DIR}/${entryId}.vault.img`,
-            directory: Directory.Data
+            directory: Directory.Documents
         });
-    } catch { /* not found - ok */ }
+    } catch { }
 }
 
 /**
@@ -111,19 +204,16 @@ export async function deleteEntryImage(entryId) {
  * Used for export.
  */
 export async function getAllImagesDecrypted(masterPassword) {
+    await ensureStoragePermissions();
     try {
-        const list = await Filesystem.readdir({ path: IMAGE_DIR, directory: Directory.Data });
+        const list = await Filesystem.readdir({ path: IMAGE_DIR, directory: Directory.Documents });
         const result = {};
         for (const file of list.files) {
             const name = typeof file === 'string' ? file : file.name;
-            if (!name.endsWith('.vault.img')) continue;
-            const entryId = name.replace('.vault.img', '');
-            const raw = await Filesystem.readFile({
-                path: `${IMAGE_DIR}/${name}`,
-                directory: Directory.Data,
-                encoding: Encoding.UTF8
-            });
-            result[entryId] = await decryptData(raw.data, masterPassword);
+            if (!name.endsWith('.jpg') && !name.endsWith('.vault.img')) continue;
+            const entryId = name.replace('.jpg', '').replace('.vault.img', '');
+            const raw = await readLargeFileHelper(`${IMAGE_DIR}/${name}`);
+            result[entryId] = raw;
         }
         return result;
     } catch {

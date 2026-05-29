@@ -307,7 +307,7 @@ entryImagePreview.addEventListener('click', () => {
     photoFullscreen.classList.remove('hidden');
     
     if (_photoFsPanzoom) { _photoFsPanzoom.destroy(); }
-    _photoFsPanzoom = Panzoom(photoFsWrapper, { maxScale: 5, minScale: 1, contain: 'outside' });
+    _photoFsPanzoom = Panzoom(photoFsWrapper, { maxScale: 5, minScale: 1 });
     photoFsWrapper.addEventListener('wheel', _photoFsPanzoom.zoomWithWheel);
 });
 
@@ -452,6 +452,11 @@ let _currentOcrFile = null;
 
 async function startOcrFlow(file) {
     _currentOcrFile = file;
+
+    // Freeze the height of the OCR fullscreen container so the virtual keyboard 
+    // doesn't trigger a resize and mess up the Panzoom/Image scaling
+    ocrFullscreen.style.height = `${window.innerHeight}px`;
+
     ocrFullscreen.classList.remove('hidden');
     ocrProcessingOvl.classList.remove('hidden');
     ocrWordsContainer.innerHTML = '';
@@ -475,24 +480,49 @@ async function startOcrFlow(file) {
             ocrImage.src = imgUrl;
         });
 
+        const { w: natW, h: natH } = getImageDimensions();
+        if (natW && natH) {
+            const viewport = document.getElementById('ocr-word-layer');
+            const viewportW = viewport.clientWidth || window.innerWidth;
+            const viewportH = viewport.clientHeight || (window.innerHeight - 150);
+            
+            const scale = Math.min(viewportW / natW, viewportH / natH);
+            const displayW = Math.round(natW * scale);
+            const displayH = Math.round(natH * scale);
+            
+            const wrapper = document.getElementById('ocr-image-wrapper');
+            wrapper.style.width = `${displayW}px`;
+            wrapper.style.height = `${displayH}px`;
+        }
+
         ocrProcessingOvl.classList.add('hidden');
         renderWordHighlights(words);
 
-        // Pre-fill editor inputs directly with the suggestions!
-        const suggestions = suggestFields(words);
-        
-        if (suggestions.title) entryTitleEl.value = suggestions.title;
-        if (suggestions.username) entryUsername.value = suggestions.username;
-        if (suggestions.password) entryPassword.value = suggestions.password;
-        if (suggestions.hashtags.length) entryTags.value = suggestions.hashtags.join(', ');
-
-        // Update footer suggestions
+        // We'll show a loading spinner for AI since it might take a moment to initialize the LLM
+        entryTitleEl.value = 'AI is analyzing document...';
         updateOcrFooter();
-        ocrSuggestionBar.classList.remove('hidden');
 
-        const layer = document.getElementById('ocr-word-layer');
-        window._pz = Panzoom(layer, { maxScale: 5, minScale: 1, contain: 'outside' });
-        layer.parentElement.addEventListener('wheel', window._pz.zoomWithWheel);
+        // Async LLM suggestions
+        suggestFields(words).then(suggestions => {
+            if (suggestions.title) entryTitleEl.value = suggestions.title;
+            else entryTitleEl.value = '';
+            
+            if (suggestions.username) entryUsername.value = suggestions.username;
+            if (suggestions.password) entryPassword.value = suggestions.password;
+            if (suggestions.hashtags.length) entryTags.value = suggestions.hashtags.join(', ');
+
+            // Update footer suggestions
+            updateOcrFooter();
+            ocrSuggestionBar.classList.remove('hidden');
+        }).catch(err => {
+            console.error(err);
+            entryTitleEl.value = '';
+            updateOcrFooter();
+        });
+
+        const wrapper = document.getElementById('ocr-image-wrapper');
+        window._pz = Panzoom(wrapper, { maxScale: 5, minScale: 1 });
+        wrapper.parentElement.addEventListener('wheel', window._pz.zoomWithWheel);
 
     } catch (err) {
         ocrProcessingOvl.classList.add('hidden');
@@ -683,6 +713,7 @@ function flash(el) {
 /* ── OCR – Close ──────────────────────────────────── */
 function closeOcr() {
     ocrFullscreen.classList.add('hidden');
+    ocrFullscreen.style.height = ''; // Reset height
     ocrSuggestionBar.classList.add('hidden');
     ocrFieldEditorPanel.classList.remove('active');
     ocrFieldEditorPanel.classList.add('hidden');
@@ -690,6 +721,11 @@ function closeOcr() {
     wordPopup.classList.add('hidden');
     if (activeWordEl) { activeWordEl.classList.remove('active'); activeWordEl = null; }
     URL.revokeObjectURL(ocrImage.src);
+    const wrapper = document.getElementById('ocr-image-wrapper');
+    if (wrapper) {
+        wrapper.style.width = '';
+        wrapper.style.height = '';
+    }
 }
 
 btnCloseOcr.addEventListener('click', () => {
@@ -697,3 +733,43 @@ btnCloseOcr.addEventListener('click', () => {
     _currentOcrFile = null;
     closeOcr();
 });
+window.__testImageSaveAndLoad = async (sizeInMb = 2) => {
+    try {
+        console.log(`[Test] Generating mock image of ${sizeInMb}MB...`);
+        const size = sizeInMb * 1024 * 1024;
+        const buffer = new Uint8Array(size);
+        for (let i = 0; i < size; i++) {
+            buffer[i] = Math.floor(Math.random() * 256);
+        }
+        const blob = new Blob([buffer], { type: 'image/jpeg' });
+        const file = new File([blob], 'test_large_image.jpg', { type: 'image/jpeg' });
+
+        const testId = 'test-entry-id-' + Date.now();
+        const testPassword = currentPassword || 'test-password-123';
+        
+        console.log('[Test] Saving image in chunks...');
+        const startSave = performance.now();
+        await saveEntryImage(testId, file, testPassword);
+        const endSave = performance.now();
+        console.log(`[Test] Save successful! Took ${(endSave - startSave).toFixed(1)}ms`);
+
+        console.log('[Test] Loading image in chunks...');
+        const startLoad = performance.now();
+        const loadedDataUrl = await loadEntryImage(testId, testPassword);
+        const endLoad = performance.now();
+        console.log(`[Test] Load successful! Took ${(endLoad - startLoad).toFixed(1)}ms`);
+        
+        if (!loadedDataUrl) {
+            throw new Error("Loaded data URL is null");
+        }
+        console.log(`[Test] Loaded image data URL length: ${loadedDataUrl.length} characters`);
+        
+        // Clean up
+        await deleteEntryImage(testId);
+        console.log('[Test] Cleaned up test image. TEST PASSED.');
+        return true;
+    } catch (e) {
+        console.error('[Test] TEST FAILED:', e);
+        return false;
+    }
+};

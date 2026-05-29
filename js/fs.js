@@ -8,13 +8,28 @@ const INTERNAL_VAULT_PATH = 'internal_vault.vault';
 const PREF_NAME_KEY = 'lastVaultFileName';
 
 /**
+ * Checks and requests storage permissions on Android/iOS
+ */
+export async function ensureStoragePermissions() {
+    try {
+        const status = await Filesystem.checkPermissions();
+        if (status.publicStorage !== 'granted') {
+            await Filesystem.requestPermissions();
+        }
+    } catch (e) {
+        console.warn("Storage permission check/request failed:", e);
+    }
+}
+
+/**
  * Checks if we have a saved vault file from a previous session
  */
 export async function initRememberedFile() {
+    await ensureStoragePermissions();
     const { value: name } = await Preferences.get({ key: PREF_NAME_KEY });
     if (name) {
         try {
-            await Filesystem.stat({ path: INTERNAL_VAULT_PATH, directory: Directory.Data });
+            await Filesystem.stat({ path: INTERNAL_VAULT_PATH, directory: Directory.Documents });
             return name;
         } catch {
             await Preferences.remove({ key: PREF_NAME_KEY });
@@ -27,6 +42,7 @@ export async function initRememberedFile() {
  * Prompts user to select a vault file natively
  */
 export async function selectVaultFile() {
+    await ensureStoragePermissions();
     try {
         const result = await FilePicker.pickFiles({ multiple: false });
         const file = result.files[0];
@@ -38,7 +54,7 @@ export async function selectVaultFile() {
         await Filesystem.writeFile({
             path: INTERNAL_VAULT_PATH,
             data: vaultData,
-            directory: Directory.Data,
+            directory: Directory.Documents,
             encoding: Encoding.UTF8
         });
 
@@ -54,11 +70,12 @@ export async function selectVaultFile() {
  * Creates a new empty vault file internally
  */
 export async function createNewVaultFile() {
+    await ensureStoragePermissions();
     const name = `my_data.vault`;
     await Filesystem.writeFile({
         path: INTERNAL_VAULT_PATH,
         data: '',
-        directory: Directory.Data,
+        directory: Directory.Documents,
         encoding: Encoding.UTF8
     });
     await Preferences.set({ key: PREF_NAME_KEY, value: name });
@@ -69,9 +86,10 @@ export async function createNewVaultFile() {
  * Reads the content of the currently active internal vault
  */
 export async function readVaultFile() {
+    await ensureStoragePermissions();
     const result = await Filesystem.readFile({
         path: INTERNAL_VAULT_PATH,
-        directory: Directory.Data,
+        directory: Directory.Documents,
         encoding: Encoding.UTF8
     });
     return result.data;
@@ -81,10 +99,11 @@ export async function readVaultFile() {
  * Writes content to the internal vault
  */
 export async function writeVaultFile(contents) {
+    await ensureStoragePermissions();
     await Filesystem.writeFile({
         path: INTERNAL_VAULT_PATH,
         data: contents,
-        directory: Directory.Data,
+        directory: Directory.Documents,
         encoding: Encoding.UTF8
     });
 }

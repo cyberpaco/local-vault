@@ -13,22 +13,26 @@ export async function preloadWorker() {
  * Returns array of { text, x, y, w, h } in original image coordinates.
  */
 export async function recognizeImage(file) {
-    // 1. Get original image dimensions for the UI overlay scaling
-    const original = await createImageBitmap(file);
-    _imgNaturalW = original.width;
-    _imgNaturalH = original.height;
-
-    // 2. Convert File to Base64 (required by the Capacitor ML Kit plugin)
-    const base64Data = await new Promise((resolve, reject) => {
+    // 1. Read File as Data URL (Base64)
+    const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onloadend = () => {
-            // Result format is "data:image/jpeg;base64,...", we just need the raw base64 string
-            const base64 = reader.result.split(',')[1];
-            resolve(base64);
-        };
+        reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
     });
+
+    // 2. Load into an Image to get dimensions safely (createImageBitmap hangs on Android WebView)
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = dataUrl;
+    });
+    _imgNaturalW = img.naturalWidth || img.width;
+    _imgNaturalH = img.naturalHeight || img.height;
+
+    // 3. Extract the raw Base64 string for ML Kit
+    const base64Data = dataUrl.split(',')[1];
 
     // 3. Call native Google ML Kit Vision API
     try {

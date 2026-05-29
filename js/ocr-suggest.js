@@ -1,5 +1,63 @@
 // ocr-suggest.js — On-device Intelligent Document Classifier and Field Suggester
-// Analyzes "what the document is about" and suggests: Title, Username, Password, and up to 10 context-aware tags.
+// Analyzes "what the document is about" and suggests: Title, Username, Password, and up to 3 context-aware tags using Google AI Edge SDK (Gemini Nano) via AICore.
+
+import { registerPlugin } from '@capacitor/core';
+const AiCore = registerPlugin('AiCore');
+
+export async function suggestFields(words) {
+    const texts = words.map(w => w.text.trim()).filter(t => t.length > 0);
+    const fullText = texts.join(' ');
+
+    const defaultResult = {
+        title: '',
+        username: '',
+        password: '',
+        hashtags: []
+    };
+
+    if (!fullText) return defaultResult;
+
+    try {
+        const prompt = `Summarize the document text below in one comprehensive sentence.
+1. what would be the title of the text? whom is the text affecting (username), what is the main information like a certain number/code/ID (password), which short hashtags describe the text?
+2. Output ONLY a valid JSON object with the keys "title", "username", "password", "hashtags" (array of strings). Do NOT wrap in markdown or backticks.
+
+Document text:
+"""
+${fullText}
+"""`;
+
+        console.log("Calling native AiCore Gemini Nano with prompt length:", prompt.length);
+        const responseObj = await AiCore.generateContent({ prompt });
+        const response = responseObj.text;
+        console.log("AICore Gemini Nano Response:", response);
+        
+        // Clean up response if it has markdown JSON wrapping
+        let cleanResponse = response.trim();
+        if (cleanResponse.startsWith('```json')) cleanResponse = cleanResponse.substring(7);
+        if (cleanResponse.startsWith('```')) cleanResponse = cleanResponse.substring(3);
+        if (cleanResponse.endsWith('```')) cleanResponse = cleanResponse.substring(0, cleanResponse.length - 3);
+        
+        const jsonMatch = cleanResponse.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]);
+            return {
+                title: parsed.title || '',
+                username: parsed.username || '',
+                password: parsed.password || '',
+                hashtags: Array.isArray(parsed.hashtags) ? parsed.hashtags.slice(0, 3) : []
+            };
+        }
+        
+        return defaultResult;
+
+    } catch (err) {
+        console.warn("AICore Gemini Nano suggestion failed, falling back to smart regex/keyword extraction.", err);
+        return suggestFieldsFallback(words);
+    }
+}
+
+// ── Smart Regex/Keyword Fallback Extractor ──
 
 const COMMON_TLDS = ['com','org','net','io','de','at','ch','uk','co','app','ai','me','fr','it','es','ru','cn','jp'];
 const EMAIL_RE   = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -10,7 +68,7 @@ const STRONG_PASS_RE = /^(?=.*[A-Z])(?=.*[a-z])(?=.*[\d!@#$%^&*\-_+=]).{6,}$/;
 // Numeric codes/PINs
 const PIN_RE = /^\d{4,10}$/;
 
-export function suggestFields(words) {
+function suggestFieldsFallback(words) {
     const texts = words.map(w => w.text.trim()).filter(t => t.length > 0);
     const fullText = texts.join(' ');
     const lowerFull = fullText.toLowerCase();
@@ -20,16 +78,12 @@ export function suggestFields(words) {
     let password = '';
     const hashtagCandidates = new Set();
 
-    // ── STEP 1: Determine what the document is about (AI Document Classifier) ──
+    // Determine category
     let category = 'other';
 
-    // 1. Health / Insurance
     const healthKeywords = ['insurance', 'health', 'krankenkasse', 'arzt', 'doctor', 'medical', 'prescription', 'aok', 'barmer', 'tk', 'techniker', 'hallesche', 'allianz', 'bupa', 'patient', 'dentist', 'krankenversicherung', 'versichert', 'hospital', 'care', 'clinic'];
-    // 2. WiFi / Router
     const wifiKeywords = ['wifi', 'wlan', 'router', 'fritz', 'ssid', 'wpa', 'wpa2', 'wpa3', 'security key', 'network name', 'speedport', 'passphrase', 'schlüssel'];
-    // 3. Finance / Banking
     const financeKeywords = ['bank', 'credit', 'card', 'iban', 'swift', 'bic', 'visa', 'mastercard', 'sparkasse', 'deutsche bank', 'commerzbank', 'n26', 'revolut', 'payment', 'account', 'geld', 'billing', 'invoice', 'konto', 'depot'];
-    // 4. Tech / Entertainment
     const techKeywords = ['google', 'gmail', 'amazon', 'github', 'microsoft', 'apple', 'icloud', 'netflix', 'spotify', 'instagram', 'facebook', 'login', 'account', 'steam', 'playstation', 'xbox', 'discord'];
 
     if (healthKeywords.some(kw => lowerFull.includes(kw))) {
@@ -64,7 +118,7 @@ export function suggestFields(words) {
         hashtagCandidates.add('credentials');
     }
 
-    // ── STEP 2: Smart Title Extraction based on classification ──
+    // Title suggestions
     if (category === 'health') {
         const insuranceNames = ['aok', 'barmer', 'techniker krankenkasse', 'tk', 'hallesche', 'allianz', 'bupa', 'dak', 'ikm', 'huk-coburg', 'signal iduna'];
         const matched = insuranceNames.find(name => lowerFull.includes(name));
@@ -99,7 +153,6 @@ export function suggestFields(words) {
         }
     }
 
-    // Fallback title from TLD or URL if we don't have a title yet
     if (!title) {
         for (const t of texts) {
             const lower = t.toLowerCase();
@@ -110,16 +163,13 @@ export function suggestFields(words) {
         }
     }
 
-    // Fallback: use first line's capitalized words
     if (!title && texts.length > 0) {
         const candidate = texts.find(t => /^[A-Z][a-z]/.test(t) && t.length > 3 && !/\s/.test(t));
         title = candidate ? candidate : 'Document Import';
     }
 
-    // ── STEP 3: Smart Username & Password Extraction ──
-    // WiFi / Router Specific
+    // Username & Password suggestions
     if (category === 'wifi') {
-        // Look for SSID as username
         for (let i = 0; i < texts.length; i++) {
             const wLower = texts[i].toLowerCase();
             if (wLower.includes('ssid') || wLower.includes('network name') || wLower.includes('name:')) {
@@ -133,7 +183,6 @@ export function suggestFields(words) {
                 if (username) break;
             }
         }
-        // Look for WPA key / password
         for (let i = 0; i < texts.length; i++) {
             const wLower = texts[i].toLowerCase();
             if (wLower.includes('wpa') || wLower.includes('key') || wLower.includes('schlüssel') || wLower.includes('password') || wLower.includes('passphrase') || wLower.includes('code')) {
@@ -149,9 +198,7 @@ export function suggestFields(words) {
         }
     }
 
-    // Health / Insurance Specific
     if (category === 'health') {
-        // Look for policy number or member ID
         for (let i = 0; i < texts.length; i++) {
             const wLower = texts[i].toLowerCase();
             if (wLower.includes('number') || wLower.includes('id') || wLower.includes('nr') || wLower.includes('policy') || wLower.includes('versicherten')) {
@@ -167,7 +214,6 @@ export function suggestFields(words) {
         }
     }
 
-    // Generic fallback for username (Email search)
     if (!username) {
         for (const t of texts) {
             if (EMAIL_RE.test(t)) {
@@ -177,7 +223,6 @@ export function suggestFields(words) {
         }
     }
 
-    // Generic fallback for password (Strong string search)
     if (!password) {
         for (const t of texts) {
             if (t !== title && t !== username) {
@@ -189,20 +234,17 @@ export function suggestFields(words) {
         }
     }
 
-    // ── STEP 4: Populate Tags ──
+    // Populate tags
     const stopWords = new Set(['the','and','or','in','on','at','to','a','an','is','it','of','for','with','from','by','your','this','that','with','me','my']);
-    
-    // Add words from document that are not already keywords or stop words
     for (const t of texts) {
         if (t === title || t === username || t === password) continue;
         if (t.length < 3 || t.length > 15) continue;
         if (/[^a-zA-ZÀ-ÿ]/.test(t)) continue;
         if (stopWords.has(t.toLowerCase())) continue;
         hashtagCandidates.add(t.toLowerCase());
-        if (hashtagCandidates.size >= 10) break;
+        if (hashtagCandidates.size >= 3) break;
     }
 
-    // Fill up to 10 tags with fallback tags matching category
     const categoryFallbacks = {
         health: ['health', 'insurance', 'medical', 'doc', 'personal', 'family', 'card', 'id', 'private', 'records'],
         wifi: ['wifi', 'network', 'router', 'wlan', 'internet', 'connection', 'setup', 'access', 'home', 'credentials'],
@@ -213,7 +255,7 @@ export function suggestFields(words) {
 
     const fallbackList = categoryFallbacks[category] || categoryFallbacks['other'];
     for (const tag of fallbackList) {
-        if (hashtagCandidates.size >= 10) break;
+        if (hashtagCandidates.size >= 3) break;
         hashtagCandidates.add(tag);
     }
 
@@ -221,6 +263,6 @@ export function suggestFields(words) {
         title,
         username,
         password,
-        hashtags: Array.from(hashtagCandidates).slice(0, 10)
+        hashtags: Array.from(hashtagCandidates).slice(0, 3)
     };
 }

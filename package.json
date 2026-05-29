@@ -14,8 +14,10 @@
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/share": "^8.0.1",
     "@capawesome/capacitor-file-picker": "^8.0.2",
+    "@mediapipe/tasks-genai": "^0.10.27",
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
     "@panzoom/panzoom": "^4.6.2",
+    "jspdf": "^4.2.1",
     "serve": "^14.2.1",
     "vite": "^8.0.13"
   }

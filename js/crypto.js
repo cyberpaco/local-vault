@@ -9,17 +9,25 @@ const str2ab = (str) => new TextEncoder().encode(str);
 // Helper: Convert ArrayBuffer to string
 const ab2str = (buf) => new TextDecoder().decode(buf);
 
-// Helper: Convert ArrayBuffer to Base64
-const ab2base64 = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
-// Helper: Convert Base64 to ArrayBuffer
-const base642ab = (base64) => {
-    const binaryStr = atob(base64);
-    const len = binaryStr.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-        bytes[i] = binaryStr.charCodeAt(i);
-    }
-    return bytes.buffer;
+// Helper: Convert ArrayBuffer to Base64 safely using FileReader (async)
+const ab2base64 = async (buf) => {
+    // If it's a typed array view (like Uint8Array), get its underlying ArrayBuffer
+    const arrayBuffer = ArrayBuffer.isView(buf) ? buf.buffer : buf;
+    return new Promise((resolve, reject) => {
+        const blob = new Blob([arrayBuffer], { type: 'application/octet-stream' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            if (reader.error) return reject(reader.error);
+            resolve(reader.result.split(',')[1]);
+        };
+        reader.readAsDataURL(blob);
+    });
+};
+
+// Helper: Convert Base64 to ArrayBuffer safely using fetch (async)
+const base642ab = async (base64) => {
+    const res = await fetch(`data:application/octet-stream;base64,${base64}`);
+    return await res.arrayBuffer();
 };
 
 /**
@@ -72,9 +80,9 @@ export async function encryptData(data, password) {
     );
 
     const result = {
-        salt: ab2base64(salt),
-        iv: ab2base64(iv),
-        data: ab2base64(encryptedContent)
+        salt: await ab2base64(salt),
+        iv: await ab2base64(iv),
+        data: await ab2base64(encryptedContent)
     };
 
     return JSON.stringify(result);
@@ -90,9 +98,9 @@ export async function decryptData(encryptedJsonString, password) {
     try {
         const payload = JSON.parse(encryptedJsonString);
         
-        const salt = base642ab(payload.salt);
-        const iv = base642ab(payload.iv);
-        const encryptedContent = base642ab(payload.data);
+        const salt = await base642ab(payload.salt);
+        const iv = await base642ab(payload.iv);
+        const encryptedContent = await base642ab(payload.data);
         
         const key = await deriveKey(password, salt);
         
